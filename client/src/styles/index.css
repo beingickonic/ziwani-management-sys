@@ -1,0 +1,40 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-paper font-body text-body-md text-ink;
+    font-variant-numeric: tabular-nums;
+    overflow-x: hidden;
+  }
+  /* Visible focus ring on every interactive element. */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid #1f4d3a;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px #ffffff;
+  }
+  /* Keep a visible ring on pine surfaces. */
+  .on-pine :where(a, button):focus-visible {
+    outline-color: #ffffff;
+    box-shadow: none;
+  }
+  [hidden] {
+    display: none !important;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

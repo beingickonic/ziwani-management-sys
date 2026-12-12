@@ -1,0 +1,407 @@
+[
+  {
+    "name": "landing has no unverified placeholder phone/email/[number]",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "landing has no broken images",
+    "ok": true,
+    "extra": "(broken: 0)"
+  },
+  {
+    "name": "landing #features anchor updates hash",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "landing Sign in link navigates to /login",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "landing Create customer account link navigates to /register",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "empty fields show inline validation errors",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "invalid email format rejected inline",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "wrong password shows inline error",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "5th wrong attempt triggers lockout with unlock time",
+    "ok": true,
+    "extra": "\"Too many failed attempts. This account is locked. Try again after 12:40.\""
+  },
+  {
+    "name": "customer registration creates PENDING account and shows confirmation",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "pending customer cannot sign in",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "unauthenticated/pending user redirected from /today to /login",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "admin lands on /today",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "demo data banner visible on Today",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "attention count computed (5 things need attention today)",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "broiler row action is Record weight",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "bell shows pending count 1",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "weight dialog opens",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "Esc closes dialog",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "eggs dialog fits in 1440x900 viewport",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "eggs modal rejects negative and decimal",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "valid eggs form closes and shows toast \"Eggs saved\"",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "admin approves customer in UI",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "worker session active before password reset",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "admin password reset returns 204",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "worker session invalidated immediately after password reset",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "admin reset clears driver lockout",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "RBAC ADMIN lands on /today",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "RBAC server API /api/users/pending-customers for ADMIN returns 200",
+    "ok": true,
+    "extra": "(got 200)"
+  },
+  {
+    "name": "RBAC MANAGER lands on /today",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "RBAC MANAGER redirected from /users to /today",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "RBAC server API /api/users/pending-customers for MANAGER returns 403",
+    "ok": true,
+    "extra": "(got 403)"
+  },
+  {
+    "name": "RBAC WORKER lands on /today",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "RBAC WORKER redirected from /finance to /today",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "RBAC server API /api/users/pending-customers for WORKER returns 403",
+    "ok": true,
+    "extra": "(got 403)"
+  },
+  {
+    "name": "RBAC DISPATCHER lands on /orders",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "RBAC DISPATCHER redirected from /today to /orders",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "RBAC server API /api/users/pending-customers for DISPATCHER returns 403",
+    "ok": true,
+    "extra": "(got 403)"
+  },
+  {
+    "name": "RBAC DRIVER lands on /driver",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "RBAC DRIVER redirected from /today to /driver",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "RBAC server API /api/users/pending-customers for DRIVER returns 403",
+    "ok": true,
+    "extra": "(got 403)"
+  },
+  {
+    "name": "RBAC CUSTOMER lands on /home",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "RBAC CUSTOMER redirected from /today to /home",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "RBAC server API /api/users/pending-customers for CUSTOMER returns 403",
+    "ok": true,
+    "extra": "(got 403)"
+  },
+  {
+    "name": "logout invalidates server session (401)",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "after logout /today redirects to /login",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "no tokens in localStorage or sessionStorage",
+    "ok": true,
+    "extra": "{\"l\":{},\"s\":{}}"
+  },
+  {
+    "name": "no horizontal scroll: landing @1440",
+    "ok": true,
+    "extra": "(scrollWidth 1440, viewport 1440)"
+  },
+  {
+    "name": "no horizontal scroll: today @1440",
+    "ok": true,
+    "extra": "(scrollWidth 1440, viewport 1440)"
+  },
+  {
+    "name": "no horizontal scroll: users @1440",
+    "ok": true,
+    "extra": "(scrollWidth 1440, viewport 1440)"
+  },
+  {
+    "name": "@1440: sidebar shown, bottom bar hidden",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "no horizontal scroll: login @1440",
+    "ok": true,
+    "extra": "(scrollWidth 1440, viewport 1440)"
+  },
+  {
+    "name": "no horizontal scroll: register @1440",
+    "ok": true,
+    "extra": "(scrollWidth 1440, viewport 1440)"
+  },
+  {
+    "name": "no horizontal scroll: landing @1024",
+    "ok": true,
+    "extra": "(scrollWidth 1024, viewport 1024)"
+  },
+  {
+    "name": "no horizontal scroll: today @1024",
+    "ok": true,
+    "extra": "(scrollWidth 1024, viewport 1024)"
+  },
+  {
+    "name": "no horizontal scroll: users @1024",
+    "ok": true,
+    "extra": "(scrollWidth 1024, viewport 1024)"
+  },
+  {
+    "name": "@1024: sidebar shown, bottom bar hidden",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "no horizontal scroll: login @1024",
+    "ok": true,
+    "extra": "(scrollWidth 1024, viewport 1024)"
+  },
+  {
+    "name": "no horizontal scroll: register @1024",
+    "ok": true,
+    "extra": "(scrollWidth 1024, viewport 1024)"
+  },
+  {
+    "name": "no horizontal scroll: landing @768",
+    "ok": true,
+    "extra": "(scrollWidth 768, viewport 768)"
+  },
+  {
+    "name": "no horizontal scroll: today @768",
+    "ok": true,
+    "extra": "(scrollWidth 768, viewport 768)"
+  },
+  {
+    "name": "no horizontal scroll: users @768",
+    "ok": true,
+    "extra": "(scrollWidth 768, viewport 768)"
+  },
+  {
+    "name": "@768: sidebar hidden, bottom bar shown",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "no horizontal scroll: login @768",
+    "ok": true,
+    "extra": "(scrollWidth 768, viewport 768)"
+  },
+  {
+    "name": "no horizontal scroll: register @768",
+    "ok": true,
+    "extra": "(scrollWidth 768, viewport 768)"
+  },
+  {
+    "name": "no horizontal scroll: landing @390",
+    "ok": true,
+    "extra": "(scrollWidth 390, viewport 390)"
+  },
+  {
+    "name": "no horizontal scroll: today @390",
+    "ok": true,
+    "extra": "(scrollWidth 390, viewport 390)"
+  },
+  {
+    "name": "no horizontal scroll: users @390",
+    "ok": true,
+    "extra": "(scrollWidth 390, viewport 390)"
+  },
+  {
+    "name": "@390: sidebar hidden, bottom bar shown",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "eggs dialog fits in 390x844 viewport",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "no horizontal scroll: login @390",
+    "ok": true,
+    "extra": "(scrollWidth 390, viewport 390)"
+  },
+  {
+    "name": "no horizontal scroll: register @390",
+    "ok": true,
+    "extra": "(scrollWidth 390, viewport 390)"
+  },
+  {
+    "name": "no horizontal scroll: landing @360",
+    "ok": true,
+    "extra": "(scrollWidth 360, viewport 360)"
+  },
+  {
+    "name": "no horizontal scroll: today @360",
+    "ok": true,
+    "extra": "(scrollWidth 360, viewport 360)"
+  },
+  {
+    "name": "no horizontal scroll: users @360",
+    "ok": true,
+    "extra": "(scrollWidth 360, viewport 360)"
+  },
+  {
+    "name": "@360: sidebar hidden, bottom bar shown",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "no horizontal scroll: login @360",
+    "ok": true,
+    "extra": "(scrollWidth 360, viewport 360)"
+  },
+  {
+    "name": "no horizontal scroll: register @360",
+    "ok": true,
+    "extra": "(scrollWidth 360, viewport 360)"
+  },
+  {
+    "name": "landing mobile menu opens",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "landing mobile menu closes",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "no uncaught page or console errors",
+    "ok": true,
+    "extra": ""
+  }
+]

@@ -1,0 +1,85 @@
+// Ziwani Management: Phase 1 schema (identity and security only).
+// SQLite stores role and status as strings; allowed values live in @ziwani/shared and are validated with zod.
+// Avoid SQLite-only features so the schema moves cleanly to PostgreSQL later.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              Int       @id @default(autoincrement())
+  email           String    @unique
+  fullName        String
+  phone           String?
+  address         String?
+  passwordHash    String
+  /// ADMIN | MANAGER | WORKER | DISPATCHER | DRIVER | CUSTOMER
+  role            String
+  /// PENDING | ACTIVE | DISABLED | REJECTED
+  status          String    @default("PENDING")
+  failedLogins    Int       @default(0)
+  lockedUntil     DateTime?
+  lastLoginAt     DateTime?
+  /// Incremented on logout, password reset and disable. Tokens carrying an older value are rejected.
+  tokenVersion    Int       @default(0)
+  reviewedById    Int?
+  reviewedAt      DateTime?
+  rejectionReason String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  loginAttempts LoginAttempt[]
+  auditLogs     AuditLog[]
+  notifications Notification[]
+
+  @@index([role, status])
+}
+
+model LoginAttempt {
+  id        Int      @id @default(autoincrement())
+  userId    Int?
+  email     String
+  success   Boolean
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([email, createdAt])
+  @@index([userId])
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int?
+  action    String
+  entity    String?
+  entityId  String?
+  detail    String?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([action, createdAt])
+}
+
+model Notification {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  type      String
+  title     String
+  body      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, readAt])
+}
