@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build/
+.env
+.env.*
+!.env.example
+*.db
+*.db-journal
+*.log
+coverage/
+.vite/
+# Mobile build output (later phases)
+mobile/android/
+mobile/ios/

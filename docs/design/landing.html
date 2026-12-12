@@ -1,0 +1,470 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ziwani Management — Ziwani Poultry Farm, Meru</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'pine': '#0D3B26',
+        'pine-hover': '#072718',
+        'pine-muted': '#235A40',
+        'paper': '#F6F4EE',
+        'paper-hover': '#E6E4DC',
+        'white': '#FFFFFF',
+        'ink': '#13221A',
+        'ink-muted': '#4A5C52',
+        'ink-subtle': '#66786E',
+        'grain-amber': '#E8A317',
+        'grain-amber-tint': '#FFEEDA',
+        'grain-amber-text': '#7F5700',
+        'brick': '#B3402A',
+        'brick-tint': '#FFEDE9',
+        'brick-text': '#87200E',
+        'field': '#2D8A4E',
+        'field-tint': '#E8F5EC',
+        'field-text': '#14592C',
+        'border': '#D8D6CC',
+        'border-strong': '#A9A69C',
+        'primary': '#0D3B26',
+        'on-primary': '#FFFFFF',
+        'secondary': '#22B14C',
+        'on-secondary': '#0D2615',
+        'surface': '#F6F4EE',
+        'on-surface': '#13221A',
+        'surface-panel': '#FFFFFF',
+        'on-surface-panel': '#13221A',
+        'surface-subtle': '#F2F0E8',
+        'on-surface-subtle': '#2E3D35',
+        'outline': '#D8D6CC',
+        'error': '#B3402A',
+        'on-error': '#FFFFFF',
+        'warning': '#E8A317',
+        'on-warning': '#13221A',
+        'success': '#14592C',
+        'on-success': '#FFFFFF',
+      },
+      borderRadius: {
+        'control': '6px',
+        'panel': '8px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        'sidebar-width': '240px',
+        'topbar-height': '60px',
+        'bottombar-height': '64px',
+      },
+      fontFamily: {
+        'title': ['"Public Sans"', 'sans-serif'],
+        'body': ['"Public Sans"', 'sans-serif'],
+        'table': ['"Public Sans"', 'sans-serif'],
+        'numeric': ['"Public Sans"', 'sans-serif'],
+        'label': ['"Public Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'hero-title': ['48px', { lineHeight: '56px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'hero-title-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.35px', fontWeight: '600' }],
+        'landing-section': ['32px', { lineHeight: '40px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'landing-section-mobile': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'page-title': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'page-title-mobile': ['20px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'section-title': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-medium': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'table-header': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'table-cell': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'numeric-stat': ['20px', { lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'label-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'menu-open': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'menu-open': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'menu-open': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <style>
+    [hidden] { display: none !important; }
+    html { scroll-behavior: smooth; }
+  </style>
+</head>
+<body class="bg-paper text-ink font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- 1. Top bar -->
+    <header class="sticky top-0 z-30 bg-paper border-b border-border">
+      <div class="max-w-7xl mx-auto px-lg lg:px-xl h-16 flex items-center justify-between gap-lg">
+        <a href="Landing.html" class="inline-flex items-center shrink-0 focus:outline-none focus:ring-2 focus:ring-pine rounded-control">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrC_xi36LiBBxKzgu6xkrkRrI4VQMyGYk6Fq_YWNz2FSzMfXer0tOCl4b2Ylfi5Wengqa5ESqmW8cv-MMaGf4dfvrIvfSUaeEqbprGS5iiz_8_UiyAPD2bq2-FuIjRFChuo4HUnfJkbWk4Xurp3w84mX2T6tdI6ICNwjUTZ2fGln_SDXcAfC5_5Iv8zEtkJ4fGQTJ_D7zFs81GCvX3xdus2yrBHFAlWqN3jEMMa2RBQleMwpYFm-YI3-s58" alt="Ziwani Management" class="h-9 w-auto object-contain mix-blend-multiply">
+        </a>
+
+        <nav class="hidden lg:flex items-center gap-xl" aria-label="Primary">
+          <a href="#features" class="font-label text-label-md text-ink-muted hover:text-ink transition-colors duration-state-change">
+            <span data-design-text-token="label-md">Features</span>
+          </a>
+          <a href="#who-uses-it" class="font-label text-label-md text-ink-muted hover:text-ink transition-colors duration-state-change">
+            <span data-design-text-token="label-md">Who uses it</span>
+          </a>
+          <a href="#contact" class="font-label text-label-md text-ink-muted hover:text-ink transition-colors duration-state-change">
+            <span data-design-text-token="label-md">Contact</span>
+          </a>
+        </nav>
+
+        <div class="hidden lg:flex items-center gap-md">
+          <a href="../sign-in/SignIn.html" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="inline-flex items-center justify-center px-4 py-2 bg-white hover:bg-surface-subtle text-ink border border-border rounded-control transition-colors duration-state-change focus:outline-none focus:ring-2 focus:ring-pine">
+            <span class="font-label text-label-md" data-design-text-token="label-md">Sign in</span>
+          </a>
+          <a href="../create-customer-account/CreateCustomerAccount.html" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center px-4 py-2 bg-pine hover:bg-grain-amber text-on-primary hover:text-on-warning rounded-control transition-colors duration-state-change focus:outline-none focus:ring-2 focus:ring-pine">
+            <span class="font-label text-label-md" data-design-text-token="label-md">Create customer account</span>
+          </a>
+        </div>
+
+        <button id="mobile-menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu" class="lg:hidden inline-flex items-center justify-center w-10 h-10 bg-white hover:bg-surface-subtle text-ink border border-border rounded-control transition-colors duration-state-change">
+          <svg id="mobile-menu-icon-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16"></path>
+          </svg>
+          <svg id="mobile-menu-icon-close" class="hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Mobile menu drawer -->
+      <div id="mobile-menu" class="hidden lg:hidden bg-white border-t border-border px-lg py-lg">
+        <nav class="flex flex-col gap-md" aria-label="Mobile navigation">
+          <a href="#features" class="mobile-nav-link font-label text-label-md text-ink py-xs">Features</a>
+          <a href="#who-uses-it" class="mobile-nav-link font-label text-label-md text-ink py-xs">Who uses it</a>
+          <a href="#contact" class="mobile-nav-link font-label text-label-md text-ink py-xs">Contact</a>
+          <div class="pt-md border-t border-border flex flex-col gap-sm">
+            <a href="../sign-in/SignIn.html" class="inline-flex items-center justify-center px-4 py-2.5 bg-white text-ink border border-border rounded-control font-label text-label-md">Sign in</a>
+            <a href="../create-customer-account/CreateCustomerAccount.html" class="inline-flex items-center justify-center px-4 py-2.5 bg-pine text-on-primary rounded-control font-label text-label-md">Create customer account</a>
+          </div>
+        </nav>
+      </div>
+    </header>
+
+    <main class="flex-1">
+      <!-- 2. Hero -->
+      <section class="max-w-7xl mx-auto px-lg lg:px-xl py-2xl lg:py-16">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-xl lg:gap-12 items-center">
+          <div class="lg:col-span-6 flex flex-col items-start gap-lg">
+            <h1 class="font-title text-hero-title-mobile lg:text-hero-title text-ink text-balance" data-design-text-token="hero-title">
+              Run the whole poultry farm from one place
+            </h1>
+            <p class="font-body text-body-lg text-ink-muted max-w-prose text-pretty" data-design-text-token="body-lg">
+              Record eggs, feed, health and mortality in the poultry house. Track money, take customer orders and send deliveries. Ziwani Management keeps every record in one system for the farm in Meru.
+            </p>
+            <div class="flex flex-wrap items-center gap-md pt-xs">
+              <a href="../sign-in/SignIn.html" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center px-5 py-2.5 bg-pine hover:bg-pine-hover text-on-primary rounded-control transition-colors duration-state-change focus:outline-none focus:ring-2 focus:ring-pine focus:ring-offset-2">
+                <span class="font-label text-label-md" data-design-text-token="label-md">Staff sign in</span>
+              </a>
+              <a href="../create-customer-account/CreateCustomerAccount.html" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="inline-flex items-center justify-center px-5 py-2.5 bg-white hover:bg-surface-subtle text-ink border border-border rounded-control transition-colors duration-state-change focus:outline-none focus:ring-2 focus:ring-pine">
+                <span class="font-label text-label-md" data-design-text-token="label-md">Order from the farm</span>
+              </a>
+            </div>
+          </div>
+          <div class="lg:col-span-6">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDp655CW8GO4jZ_RXVdii1cE6C1YgRFYbyugAq4AUO9sW2rXWF9I59afpxSN--_O86X4_LtZn3PrPqtLmz-hAW6lIPr8Gwy0gauSAr0PyuvF7I0mPRCg-s0E-Juxa-iP3WDCMBfKje6QIQAdXI-C2o13BsNtOImgb4gFyuV4lq7vtNiNIqrotYx_ZlSEg2PFVEBt61fpTIzw3NNaFLMahQ5XMI5kND0LmkqzOtGRf6BkLe0cjkeA-QYDg" alt="Farm worker holding a clipboard inside a poultry layer house in Meru" class="w-full aspect-[4/3] object-cover rounded-panel border border-border bg-white">
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Farm facts strip -->
+      <section class="max-w-7xl mx-auto px-lg lg:px-xl pb-2xl">
+        <div class="bg-white border border-border rounded-panel grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border">
+          <div class="p-lg lg:p-xl flex flex-col gap-xs">
+            <span class="font-numeric text-numeric-stat text-ink tabular-nums" data-design-text-token="numeric-stat">[number]</span>
+            <span class="font-body text-body-md text-ink-muted" data-design-text-token="body-md">Houses</span>
+          </div>
+          <div class="p-lg lg:p-xl flex flex-col gap-xs">
+            <span class="font-title text-section-title text-ink" data-design-text-token="section-title">Layers, Broilers, Kienyeji</span>
+            <span class="font-body text-body-md text-ink-muted" data-design-text-token="body-md">Flock types</span>
+          </div>
+          <div class="p-lg lg:p-xl flex flex-col gap-xs">
+            <span class="font-title text-section-title text-ink" data-design-text-token="section-title">Eggs, Broilers, Manure</span>
+            <span class="font-body text-body-md text-ink-muted" data-design-text-token="body-md">Products sold</span>
+          </div>
+          <div class="p-lg lg:p-xl flex flex-col gap-xs">
+            <span class="font-title text-section-title text-ink" data-design-text-token="section-title">Meru, Kenya</span>
+            <span class="font-body text-body-md text-ink-muted" data-design-text-token="body-md">Location</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Feature: Keep every record in one place -->
+      <section id="features" class="max-w-7xl mx-auto px-lg lg:px-xl py-2xl border-t border-border">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-xl lg:gap-12 items-center">
+          <div class="lg:col-span-6 flex flex-col gap-lg">
+            <h2 class="font-title text-landing-section-mobile lg:text-landing-section text-ink text-balance" data-design-text-token="landing-section">
+              Keep every record in one place
+            </h2>
+            <p class="font-body text-body-lg text-ink-muted max-w-prose text-pretty" data-design-text-token="body-lg">
+              Replace paper clipboards and scattered notebooks with one record book that works on a phone inside the house and on a desk computer in the office.
+            </p>
+            <ul class="flex flex-col gap-md">
+              <li class="flex items-center gap-md">
+                <span class="w-2 h-2 rounded-full bg-field shrink-0" aria-hidden="true"></span>
+                <span class="font-body text-body-lg text-ink" data-design-text-token="body-lg">Record eggs, mortality and weights per flock</span>
+              </li>
+              <li class="flex items-center gap-md">
+                <span class="w-2 h-2 rounded-full bg-field shrink-0" aria-hidden="true"></span>
+                <span class="font-body text-body-lg text-ink" data-design-text-token="body-lg">See each house on one board</span>
+              </li>
+              <li class="flex items-center gap-md">
+                <span class="w-2 h-2 rounded-full bg-field shrink-0" aria-hidden="true"></span>
+                <span class="font-body text-body-lg text-ink" data-design-text-token="body-lg">Know which flock needs attention</span>
+              </li>
+            </ul>
+          </div>
+          <div class="lg:col-span-6">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBToURXr49Lq3QQK7kBQ6QbqFTdZ4XwzO9Fclan7dA8UsIq0ZG0VC09_iZs4pPHhYoUZyjPt4SYHyJoygcA0ZNGXSw_0bwe9QayaFvJiBUQSNmO7GkU344VyPZ2JfMh7pLGlAnun3sxRHCwrVPAycl_tK3b_p-CbLjHfwLQWzrpSFEEmI1a-fjSJOFdT5-n51jJ5Vyd9-2phGhGZT6_-WlLiT2tU8Wi1KwvdQ66l_pvK6hH_9jGw6ztU9Ui" alt="Two poultry farm staff members with a tablet beside trays of fresh brown eggs" class="w-full aspect-[4/3] object-cover rounded-panel border border-border bg-white">
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. Feature: Know your feed, health and money -->
+      <section class="max-w-7xl mx-auto px-lg lg:px-xl py-2xl border-t border-border">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-xl lg:gap-12 items-center">
+          <div class="lg:col-span-6 order-2 lg:order-1">
+            <div class="bg-white border border-border rounded-panel overflow-hidden">
+              <div class="px-lg py-md bg-surface-subtle border-b border-border flex items-center justify-between">
+                <span class="font-title text-section-title text-ink" data-design-text-token="section-title">Daily checks</span>
+                <span class="font-body text-body-md text-ink-muted tabular-nums" data-design-text-token="body-md">3 updates</span>
+              </div>
+              <div class="divide-y divide-border">
+                <div class="px-lg py-lg flex items-center justify-between gap-md">
+                  <div class="flex items-center gap-md">
+                    <span class="w-2 h-2 rounded-full bg-grain-amber shrink-0" aria-hidden="true"></span>
+                    <span class="font-body text-body-md text-ink" data-design-text-token="body-md">Layers mash is below the reorder level</span>
+                  </div>
+                  <span class="font-label text-label-sm text-grain-amber-text bg-grain-amber-tint px-sm py-xs rounded-control shrink-0" data-design-text-token="label-sm">Low stock</span>
+                </div>
+                <div class="px-lg py-lg flex items-center justify-between gap-md">
+                  <div class="flex items-center gap-md">
+                    <span class="w-2 h-2 rounded-full bg-brick shrink-0" aria-hidden="true"></span>
+                    <span class="font-body text-body-md text-ink" data-design-text-token="body-md">Newcastle booster due today</span>
+                  </div>
+                  <span class="font-label text-label-sm text-brick-text bg-brick-tint px-sm py-xs rounded-control shrink-0" data-design-text-token="label-sm">Due today</span>
+                </div>
+                <div class="px-lg py-lg flex items-center justify-between gap-md">
+                  <div class="flex items-center gap-md">
+                    <span class="w-2 h-2 rounded-full bg-field shrink-0" aria-hidden="true"></span>
+                    <span class="font-body text-body-md text-ink" data-design-text-token="body-md">Order paid and recorded as income</span>
+                  </div>
+                  <span class="font-label text-label-sm text-field-text bg-field-tint px-sm py-xs rounded-control shrink-0" data-design-text-token="label-sm">Paid</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="lg:col-span-6 order-1 lg:order-2 flex flex-col gap-lg">
+            <h2 class="font-title text-landing-section-mobile lg:text-landing-section text-ink text-balance" data-design-text-token="landing-section">
+              Know your feed, health and money
+            </h2>
+            <p class="font-body text-body-lg text-ink-muted max-w-prose text-pretty" data-design-text-token="body-lg">
+              Catch low feed stock and due vaccinations before they cost the flock. Every feed purchase, medicine log, and paid order stays connected to your farm ledger.
+            </p>
+            <ul class="flex flex-col gap-md">
+              <li class="flex items-center gap-md">
+                <span class="w-2 h-2 rounded-full bg-field shrink-0" aria-hidden="true"></span>
+                <span class="font-body text-body-lg text-ink" data-design-text-token="body-lg">Low-stock alerts when feed drops below reorder level</span>
+              </li>
+              <li class="flex items-center gap-md">
+                <span class="w-2 h-2 rounded-full bg-field shrink-0" aria-hidden="true"></span>
+                <span class="font-body text-body-lg text-ink" data-design-text-token="body-lg">Vaccination reminders and medicine expiry tracking</span>
+              </li>
+              <li class="flex items-center gap-md">
+                <span class="w-2 h-2 rounded-full bg-field shrink-0" aria-hidden="true"></span>
+                <span class="font-body text-body-lg text-ink" data-design-text-token="body-lg">Income and expenses linked so nothing is counted twice</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. Feature: Sell and deliver from the same system -->
+      <section class="max-w-7xl mx-auto px-lg lg:px-xl py-2xl border-t border-border">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-xl lg:gap-12 items-center">
+          <div class="lg:col-span-6 flex flex-col gap-lg">
+            <h2 class="font-title text-landing-section-mobile lg:text-landing-section text-ink text-balance" data-design-text-token="landing-section">
+              Sell and deliver from the same system
+            </h2>
+            <p class="font-body text-body-lg text-ink-muted max-w-prose text-pretty" data-design-text-token="body-lg">
+              Approve wholesale and retail buyers, confirm egg and broiler orders, and send drivers out across Meru with clear delivery lists.
+            </p>
+            <ul class="flex flex-col gap-md">
+              <li class="flex items-center gap-md">
+                <span class="w-2 h-2 rounded-full bg-field shrink-0" aria-hidden="true"></span>
+                <span class="font-body text-body-lg text-ink" data-design-text-token="body-lg">Customers register and place orders online</span>
+              </li>
+              <li class="flex items-center gap-md">
+                <span class="w-2 h-2 rounded-full bg-field shrink-0" aria-hidden="true"></span>
+                <span class="font-body text-body-lg text-ink" data-design-text-token="body-lg">Assign drivers and track every delivery stop</span>
+              </li>
+              <li class="flex items-center gap-md">
+                <span class="w-2 h-2 rounded-full bg-field shrink-0" aria-hidden="true"></span>
+                <span class="font-body text-body-lg text-ink" data-design-text-token="body-lg">Confirmed payments update farm income automatically</span>
+              </li>
+            </ul>
+          </div>
+          <div class="lg:col-span-6">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCJvsk7fb_muAtrOmemLjpWA-XH6375ec2gwpaxQ8IvHh9yz_RI-xcG3lBCKgJMLMr0Egi-1CFkfC1SJHjkiRxo8yUBKLXqhqSLoK1qgzMZaYml6O-g7AMIIyNj2kcTiBVNw2Kzt4zy1HoM1BMOBsxVnGWisIyJUVcjZgiZrVPIa6Cd_GsbjAaoUPlpbQ8ugrnUto58JTD6Sa5yGqALoc8AVImkMBkEWxCR-Hrkyu3gkMNMxlzMsOzELdhXORE" alt="Delivery driver standing beside a white delivery van loaded with egg crates" class="w-full aspect-[4/3] object-cover rounded-panel border border-border bg-white">
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. Who uses it -->
+      <section id="who-uses-it" class="max-w-7xl mx-auto px-lg lg:px-xl py-2xl border-t border-border">
+        <div class="flex flex-col gap-xl">
+          <div class="max-w-prose flex flex-col gap-sm">
+            <h2 class="font-title text-landing-section-mobile lg:text-landing-section text-ink" data-design-text-token="landing-section">
+              Who uses it
+            </h2>
+            <p class="font-body text-body-lg text-ink-muted text-balance" data-design-text-token="body-lg">
+              Each person on the farm and every approved buyer sees only what they need for their job.
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-lg items-stretch">
+            <div class="bg-white border border-border rounded-panel p-lg flex flex-col gap-sm h-full">
+              <h3 class="font-title text-section-title text-ink" data-design-text-token="section-title">Farm managers</h3>
+              <p class="font-body text-body-md text-ink-muted" data-design-text-token="body-md">
+                Check the daily house board, approve new customer accounts, and review weekly income against feed costs.
+              </p>
+            </div>
+            <div class="bg-white border border-border rounded-panel p-lg flex flex-col gap-sm h-full">
+              <h3 class="font-title text-section-title text-ink" data-design-text-token="section-title">Poultry house staff</h3>
+              <p class="font-body text-body-md text-ink-muted" data-design-text-token="body-md">
+                Record morning and afternoon eggs, log feed bags used, and report mortality directly from a phone.
+              </p>
+            </div>
+            <div class="bg-white border border-border rounded-panel p-lg flex flex-col gap-sm h-full">
+              <h3 class="font-title text-section-title text-ink" data-design-text-token="section-title">Delivery drivers</h3>
+              <p class="font-body text-body-md text-ink-muted" data-design-text-token="body-md">
+                View assigned routes in Meru, confirm egg crates handed over, and mark deliveries complete.
+              </p>
+            </div>
+            <div class="bg-white border border-border rounded-panel p-lg flex flex-col gap-sm h-full">
+              <h3 class="font-title text-section-title text-ink" data-design-text-token="section-title">Farm customers</h3>
+              <p class="font-body text-body-md text-ink-muted" data-design-text-token="body-md">
+                Create an account, order fresh eggs, broilers, or manure from the farm, and track order confirmation.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8. Closing call to action -->
+      <section class="max-w-7xl mx-auto px-lg lg:px-xl pb-2xl">
+        <div class="bg-white border border-border rounded-panel p-xl lg:p-2xl flex flex-col lg:flex-row lg:items-center lg:justify-between gap-xl">
+          <div class="flex flex-col gap-sm max-w-prose">
+            <h2 class="font-title text-landing-section-mobile lg:text-landing-section text-ink text-balance" data-design-text-token="landing-section">
+              Ready to open the farm record book
+            </h2>
+            <p class="font-body text-body-lg text-ink-muted text-pretty" data-design-text-token="body-lg">
+              Staff can sign in to view today&#39;s houses, or customers can register to place orders with Ziwani Poultry Farm.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-md shrink-0">
+            <a href="../sign-in/SignIn.html" class="inline-flex items-center justify-center px-5 py-2.5 bg-pine hover:bg-pine-hover text-on-primary rounded-control transition-colors duration-state-change font-label text-label-md">Staff sign in</a>
+            <a href="../create-customer-account/CreateCustomerAccount.html" class="inline-flex items-center justify-center px-5 py-2.5 bg-white hover:bg-grain-amber text-ink hover:text-on-warning border border-border rounded-control transition-colors duration-state-change font-label text-label-md">Create customer account</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 9. Footer & Contact -->
+    <footer id="contact" class="bg-pine text-on-primary border-t border-border">
+      <div class="max-w-7xl mx-auto px-lg lg:px-xl py-2xl">
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-xl pb-xl border-b border-pine-muted">
+          <div class="flex flex-col items-start gap-md">
+            <div class="bg-white rounded-control px-3 py-1.5 inline-flex items-center">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrC_xi36LiBBxKzgu6xkrkRrI4VQMyGYk6Fq_YWNz2FSzMfXer0tOCl4b2Ylfi5Wengqa5ESqmW8cv-MMaGf4dfvrIvfSUaeEqbprGS5iiz_8_UiyAPD2bq2-FuIjRFChuo4HUnfJkbWk4Xurp3w84mX2T6tdI6ICNwjUTZ2fGln_SDXcAfC5_5Iv8zEtkJ4fGQTJ_D7zFs81GCvX3xdus2yrBHFAlWqN3jEMMa2RBQleMwpYFm-YI3-s58" alt="Ziwani Management" class="h-8 w-auto object-contain">
+            </div>
+            <p class="font-body text-body-md text-paper max-w-xs" data-design-text-token="body-md">
+              Ziwani Poultry Farm, Meru, Kenya. Daily flock records, feed tracking, and farm deliveries.
+            </p>
+          </div>
+
+          <div class="flex flex-col gap-sm">
+            <h3 class="font-title text-section-title text-white" data-design-text-token="section-title">Contact</h3>
+            <p class="font-body text-body-md text-paper" data-design-text-token="body-md">Meru, Kenya</p>
+            <p class="font-body text-body-md text-paper tabular-nums" data-design-text-token="body-md">+254 700 000 000</p>
+            <p class="font-body text-body-md text-paper" data-design-text-token="body-md">orders@ziwanifarm.co.ke</p>
+          </div>
+
+          <div class="flex flex-col gap-sm">
+            <h3 class="font-title text-section-title text-white" data-design-text-token="section-title">Links</h3>
+            <a href="#features" class="font-body text-body-md text-paper hover:text-white">Features</a>
+            <a href="#who-uses-it" class="font-body text-body-md text-paper hover:text-white">Who uses it</a>
+            <a href="../sign-in/SignIn.html" class="font-body text-body-md text-paper hover:text-white">Sign in</a>
+            <a href="../create-customer-account/CreateCustomerAccount.html" class="font-body text-body-md text-paper hover:text-white">Create customer account</a>
+          </div>
+        </div>
+
+        <div class="pt-lg flex flex-col sm:flex-row sm:items-center sm:justify-between gap-sm">
+          <p class="font-body text-body-md text-paper" data-design-text-token="body-md">Ziwani Poultry Farm — Meru, Kenya</p>
+          <p class="font-body text-body-md text-paper" data-design-text-token="body-md">Ziwani Management</p>
+        </div>
+      </div>
+    </footer>
+
+  </div>
+
+  <script>
+    (function () {
+      const toggle = document.getElementById('mobile-menu-toggle');
+      const menu = document.getElementById('mobile-menu');
+      const openIcon = document.getElementById('mobile-menu-icon-open');
+      const closeIcon = document.getElementById('mobile-menu-icon-close');
+
+      function setMenu(isOpen) {
+        if (!menu || !toggle) return;
+        menu.classList.toggle('hidden', !isOpen);
+        toggle.setAttribute('aria-expanded', String(isOpen));
+        if (openIcon && closeIcon) {
+          openIcon.classList.toggle('hidden', isOpen);
+          closeIcon.classList.toggle('hidden', !isOpen);
+        }
+      }
+
+      if (toggle) {
+        toggle.addEventListener('click', function () {
+          const isOpen = toggle.getAttribute('aria-expanded') === 'true';
+          setMenu(!isOpen);
+        });
+      }
+
+      document.querySelectorAll('.mobile-nav-link').forEach(function (link) {
+        link.addEventListener('click', function () {
+          setMenu(false);
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>
