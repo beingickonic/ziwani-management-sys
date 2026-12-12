@@ -1,8 +1,155 @@
-import type { PendingCustomer } from '@ziwani/shared';
-import { badRequest, notFound } from '../lib/httpError';
+import type {
+  CreateStaffInput,
+  PaginatedResult,
+  PendingCustomer,
+  Role,
+  UpdateUserInput,
+  UserListItem,
+  UserListQuery,
+  UserStatus,
+} from '@ziwani/shared';
+import type { Prisma, User } from '@prisma/client';
+import { badRequest, conflict, notFound } from '../lib/httpError';
 import { hashPassword } from '../lib/password';
 import { prisma } from '../lib/prisma';
 import { audit } from './audit.service';
+
+function toUserListItem(u: User): UserListItem {
+  return {
+    id: u.id,
+    email: u.email,
+    fullName: u.fullName,
+    phone: u.phone,
+    address: u.address,
+    role: u.role as Role,
+    status: u.status as UserStatus,
+    failedLogins: u.failedLogins,
+    lockedUntil: u.lockedUntil ? u.lockedUntil.toISOString() : null,
+    lastLoginAt: u.lastLoginAt ? u.lastLoginAt.toISOString() : null,
+    createdAt: u.createdAt.toISOString(),
+  };
+}
+
+export async function listUsers(query: UserListQuery): Promise<PaginatedResult<UserListItem>> {
+  const where: Prisma.UserWhereInput = {};
+  if (query.role) where.role = query.role;
+  if (query.status) where.status = query.status;
+  if (query.search) {
+    where.OR = [
+      { fullName: { contains: query.search } },
+      { email: { contains: query.search } },
+    ];
+  }
+  const [total, rows] = await Promise.all([
+    prisma.user.count({ where }),
+    prisma.user.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: (query.page - 1) * query.pageSize,
+      take: query.pageSize,
+    }),
+  ]);
+  return { items: rows.map(toUserListItem), total, page: query.page, pageSize: query.pageSize };
+}
+
+export async function getUserById(id: number): Promise<UserListItem> {
+  const user = await prisma.user.findUnique({ where: { id } });
+  if (!user) throw notFound('User not found.');
+  return toUserListItem(user);
+}
+
+export async function createStaffUser(input: CreateStaffInput, adminId: number, ip?: string): Promise<UserListItem> {
+  const existing = await prisma.user.findUnique({ where: { email: input.email }, select: { id: true } });
+  if (existing) throw conflict('An account with this email already exists.');
+
+  const passwordHash = await hashPassword(input.password);
+  const created = await prisma.user.create({
+    data: {
+      email: input.email,
+      fullName: input.fullName,
+      phone: input.phone ?? null,
+      passwordHash,
+      role: input.role,
+      status: 'ACTIVE',
+    },
+  });
+  await audit({
+    userId: adminId,
+    action: 'STAFF_CREATED',
+    entity: 'User',
+    entityId: created.id,
+    detail: `role=${input.role}`,
+    ipAddress: ip,
+  });
+  return toUserListItem(created);
+}
+
+export async function updateUser(
+  id: number,
+  input: UpdateUserInput,
+  adminId: number,
+  ip?: string,
+): Promise<UserListItem> {
+  const user = await prisma.user.findUnique({ where: { id } });
+  if (!user) throw notFound('User not found.');
+
+  if (id === adminId && input.status === 'DISABLED') {
+    throw badRequest('You cannot disable your own administrator account.');
+  }
+  if (id === adminId && input.role && input.role !== 'ADMIN') {
+    throw badRequest('You cannot remove your own administrator role.');
+  }
+
+  const removingAdmin =
+    user.role === 'ADMIN' &&
+    user.status === 'ACTIVE' &&
+    ((input.role !== undefined && input.role !== 'ADMIN') || input.status === 'DISABLED');
+  if (removingAdmin) {
+    const otherActiveAdmins = await prisma.user.count({
+      where: { role: 'ADMIN', status: 'ACTIVE', id: { not: id } },
+    });
+    if (otherActiveAdmins === 0) {
+      throw badRequest('At least one active administrator account must remain.');
+    }
+  }
+
+  if (user.status === 'PENDING' && (input.status !== undefined || input.role !== undefined)) {
+    throw badRequest('Approve or reject this pending registration first.');
+  }
+
+  const data: Prisma.UserUpdateInput = {};
+  const changes: string[] = [];
+  let revoke = false;
+
+  if (input.role && input.role !== user.role) {
+    data.role = input.role;
+    changes.push(`role:${user.role}->${input.role}`);
+    revoke = true;
+  }
+  if (input.status && input.status !== user.status) {
+    data.status = input.status;
+    changes.push(`status:${user.status}->${input.status}`);
+    if (input.status === 'DISABLED') revoke = true;
+    if (input.status === 'ACTIVE') {
+      data.failedLogins = 0;
+      data.lockedUntil = null;
+    }
+  }
+  if (revoke) data.tokenVersion = { increment: 1 };
+
+  const updated = changes.length > 0 ? await prisma.user.update({ where: { id }, data }) : user;
+  if (changes.length > 0) {
+    await audit({
+      userId: adminId,
+      action: 'USER_UPDATED',
+      entity: 'User',
+      entityId: id,
+      detail: changes.join(', '),
+      ipAddress: ip,
+    });
+  }
+  return toUserListItem(updated);
+}
 
 export async function listPendingCustomers(): Promise<PendingCustomer[]> {
   const rows = await prisma.user.findMany({

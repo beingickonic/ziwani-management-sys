@@ -1,0 +1,117 @@
+[
+  {
+    "name": "admin dashboard renders live heading",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "no demonstration banner on admin dashboard",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "live API health badge shown",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "awaiting-module state shown for unbuilt farm KPIs",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "pending customer visible on dashboard",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "audit logs panel visible on dashboard",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "notifications drawer opens with unread notification",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "mark all read updates unread count to 0",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "admin creates staff account via UI",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "admin disables user via UserDetailsModal",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "no horizontal scroll: admin-dashboard @1024",
+    "ok": true,
+    "extra": "(scrollWidth 1024, viewport 1024)"
+  },
+  {
+    "name": "no horizontal scroll: users @1024",
+    "ok": true,
+    "extra": "(scrollWidth 1024, viewport 1024)"
+  },
+  {
+    "name": "no horizontal scroll: admin-dashboard @768",
+    "ok": true,
+    "extra": "(scrollWidth 768, viewport 768)"
+  },
+  {
+    "name": "no horizontal scroll: users @768",
+    "ok": true,
+    "extra": "(scrollWidth 768, viewport 768)"
+  },
+  {
+    "name": "no horizontal scroll: admin-dashboard @390",
+    "ok": true,
+    "extra": "(scrollWidth 390, viewport 390)"
+  },
+  {
+    "name": "no horizontal scroll: users @390",
+    "ok": true,
+    "extra": "(scrollWidth 390, viewport 390)"
+  },
+  {
+    "name": "no horizontal scroll: admin-dashboard @360",
+    "ok": true,
+    "extra": "(scrollWidth 360, viewport 360)"
+  },
+  {
+    "name": "no horizontal scroll: users @360",
+    "ok": true,
+    "extra": "(scrollWidth 360, viewport 360)"
+  },
+  {
+    "name": "RBAC MANAGER blocked (403) on admin endpoints",
+    "ok": true,
+    "extra": "[403,403,403]"
+  },
+  {
+    "name": "RBAC WORKER blocked (403) on admin endpoints",
+    "ok": true,
+    "extra": "[403,403,403]"
+  },
+  {
+    "name": "RBAC DISPATCHER blocked (403) on admin endpoints",
+    "ok": true,
+    "extra": "[403,403,403]"
+  },
+  {
+    "name": "RBAC DRIVER blocked (403) on admin endpoints",
+    "ok": true,
+    "extra": "[403,403,403]"
+  },
+  {
+    "name": "RBAC CUSTOMER blocked (403) on admin endpoints",
+    "ok": true,
+    "extra": "[403,403,403]"
+  }
+]

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PASSWORD_MIN_LENGTH } from './constants';
+import { PASSWORD_MIN_LENGTH, ROLES, USER_STATUSES } from './constants';
 
 export const emailSchema = z
   .string({ required_error: 'Enter your email' })
@@ -41,3 +41,44 @@ export type RegisterInput = z.infer<typeof registerSchema>;
 
 export const resetPasswordSchema = z.object({ newPassword: passwordSchema });
 export const rejectCustomerSchema = z.object({ reason: z.string().trim().max(300).optional() });
+
+export const STAFF_CREATE_ROLES = ['ADMIN', 'MANAGER', 'WORKER', 'DISPATCHER', 'DRIVER'] as const;
+
+export const createStaffSchema = z.object({
+  fullName: z.string({ required_error: 'Enter full name' }).trim().min(2, 'Enter full name').max(100),
+  email: emailSchema,
+  phone: phoneSchema.optional().or(z.literal('')).transform((v) => (v ? v : undefined)),
+  password: passwordSchema,
+  role: z.enum(STAFF_CREATE_ROLES, { required_error: 'Choose a role' }),
+});
+export type CreateStaffInput = z.infer<typeof createStaffSchema>;
+
+export const updateUserSchema = z
+  .object({
+    role: z.enum(ROLES).optional(),
+    status: z.enum(['ACTIVE', 'DISABLED']).optional(),
+  })
+  .refine((v) => v.role !== undefined || v.status !== undefined, {
+    message: 'Provide a role or status to update.',
+  });
+export type UpdateUserInput = z.infer<typeof updateUserSchema>;
+
+export const userListQuerySchema = z.object({
+  search: z.string().trim().max(100).optional(),
+  role: z.enum(ROLES).optional(),
+  status: z.enum(USER_STATUSES).optional(),
+  page: z.coerce.number().int().positive().default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+export type UserListQuery = z.infer<typeof userListQuerySchema>;
+
+export const auditLogQuerySchema = z.object({
+  action: z.string().trim().max(64).optional(),
+  entity: z.string().trim().max(64).optional(),
+  userId: z.coerce.number().int().positive().optional(),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').optional(),
+  page: z.coerce.number().int().positive().default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+export type AuditLogQuery = z.infer<typeof auditLogQuerySchema>;
