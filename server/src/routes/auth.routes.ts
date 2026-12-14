@@ -1,12 +1,12 @@
 import { Router } from 'express';
-import { loginSchema, registerSchema, type AuthResponse } from '@ziwani/shared';
+import { changePasswordSchema, loginSchema, registerSchema, updateProfileSchema, type AuthResponse } from '@ziwani/shared';
 import { asyncHandler } from '../lib/asyncHandler';
 import { clearSessionCookie, setSessionCookie } from '../lib/cookies';
 import { csrfTokenFor } from '../lib/tokens';
 import { loginLimiter, registerLimiter } from '../middleware/rateLimit';
 import { requireAuth } from '../middleware/auth';
 import { audit } from '../services/audit.service';
-import { login, registerCustomer, revokeSessions, toAuthUser } from '../services/auth.service';
+import { changeOwnPassword, login, registerCustomer, revokeSessions, toAuthUser, updateOwnProfile } from '../services/auth.service';
 
 export const authRouter = Router();
 
@@ -52,5 +52,27 @@ authRouter.post(
     await audit({ userId, action: 'LOGOUT', entity: 'User', entityId: userId, ipAddress: req.ip });
     clearSessionCookie(res);
     res.status(204).end();
+  }),
+);
+
+authRouter.patch(
+  '/profile',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const input = updateProfileSchema.parse(req.body);
+    const user = await updateOwnProfile(req.auth!.user.id, input, req.ip);
+    res.json({ user });
+  }),
+);
+
+authRouter.post(
+  '/change-password',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const input = changePasswordSchema.parse(req.body);
+    const result = await changeOwnPassword(req.auth!.user.id, input, req.ip);
+    setSessionCookie(res, result.sessionToken);
+    const body: AuthResponse = { user: result.user, csrfToken: result.csrfToken };
+    res.json(body);
   }),
 );

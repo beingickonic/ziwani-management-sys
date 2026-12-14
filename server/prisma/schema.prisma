@@ -22,6 +22,7 @@ model User {
   role            String
   /// PENDING | ACTIVE | DISABLED | REJECTED
   status          String    @default("PENDING")
+  codApproved     Boolean   @default(false)
   failedLogins    Int       @default(0)
   lockedUntil     DateTime?
   lastLoginAt     DateTime?
@@ -63,6 +64,19 @@ model User {
   withdrawalsResponsible     WithdrawalRestriction[]   @relation("WithdrawalResponsibleUser")
   withdrawalsRecorded        WithdrawalRestriction[]   @relation("WithdrawalRecordedBy")
   withdrawalsCleared         WithdrawalRestriction[]   @relation("WithdrawalClearedBy")
+  productsCreated            Product[]                 @relation("ProductCreatedBy")
+  productsUpdated            Product[]                 @relation("ProductUpdatedBy")
+  productMovements           ProductAllocationMovement[] @relation("ProductMovementRecordedBy")
+  cart                       Cart?
+  orders                     Order[]                   @relation("OrderCustomer")
+  ordersCancelled            Order[]                   @relation("OrderCancelledBy")
+  orderStatusChanges         OrderStatusHistory[]      @relation("OrderStatusActor")
+  paymentsRecorded           PaymentTransaction[]      @relation("PaymentRecordedBy")
+  paymentsVerified           PaymentTransaction[]      @relation("PaymentVerifiedBy")
+  refundsRequested           Refund[]                  @relation("RefundRequestedBy")
+  refundsApproved            Refund[]                  @relation("RefundApprovedBy")
+  deliveriesAssigned         Delivery[]                @relation("DeliveryAssignedBy")
+  deliveriesDriven           Delivery[]                @relation("DeliveryDriver")
 
   @@index([role, status])
 }
@@ -176,6 +190,7 @@ model Flock {
   vaccinationRecords  VaccinationRecord[]
   treatments          Treatment[]
   withdrawalRestrictions WithdrawalRestriction[]
+  productAllocations  ProductAllocationMovement[]
 
   @@index([status])
   @@index([houseId, status])
@@ -220,7 +235,8 @@ model EggPackagingUnit {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  createdBy User? @relation("EggPackagingCreatedBy", fields: [createdById], references: [id])
+  createdBy User?     @relation("EggPackagingCreatedBy", fields: [createdById], references: [id])
+  products  Product[]
 
   @@index([isActive])
 }
@@ -242,10 +258,11 @@ model EggCollection {
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
-  flock      Flock @relation(fields: [flockId], references: [id])
-  house      House @relation(fields: [houseId], references: [id])
-  recordedBy User  @relation("EggCollectionRecordedBy", fields: [recordedById], references: [id])
-  updatedBy  User? @relation("EggCollectionUpdatedBy", fields: [updatedById], references: [id])
+  flock       Flock                     @relation(fields: [flockId], references: [id])
+  house       House                     @relation(fields: [houseId], references: [id])
+  recordedBy  User                      @relation("EggCollectionRecordedBy", fields: [recordedById], references: [id])
+  updatedBy   User?                     @relation("EggCollectionUpdatedBy", fields: [updatedById], references: [id])
+  allocations EggCollectionAllocation[]
 
   @@unique([flockId, collectionDate])
   @@index([collectionDate])
@@ -691,4 +708,307 @@ model WithdrawalRestriction {
   @@index([administrationId])
   @@index([eggRestrictionEndDate])
   @@index([meatRestrictionEndDate])
+}
+
+// ─── Phase 4B: Product Catalogue & Saleable Stock Allocation ───
+
+model Product {
+  id                     Int      @id @default(autoincrement())
+  sku                    String   @unique
+  name                   String
+  /// EGGS | POULTRY | MANURE | BY_PRODUCT | OTHER
+  category               String
+  description            String?
+  imageUrl               String?
+  saleUnitLabel          String
+  eggPackagingUnitId     Int?
+  /// EGG_PIECES | BIRDS | GRAMS | UNITS
+  baseUnitType           String
+  baseUnitsPerSaleUnit   Int      @default(1)
+  unitPriceMinor         Int
+  availableUnits         Int      @default(0)
+  reservedUnits          Int      @default(0)
+  lowStockThresholdUnits Int?
+  isActive               Boolean  @default(true)
+  isCustomerVisible      Boolean  @default(false)
+  createdById            Int?
+  updatedById            Int?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  eggPackagingUnit EggPackagingUnit?           @relation(fields: [eggPackagingUnitId], references: [id], onDelete: Restrict)
+  createdBy        User?                       @relation("ProductCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy        User?                       @relation("ProductUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  movements        ProductAllocationMovement[]
+  eggAllocations   EggCollectionAllocation[]
+  cartItems        CartItem[]
+  orderItems       OrderItem[]
+  stockReservations StockReservation[]
+
+  @@index([category, isActive])
+  @@index([isActive, isCustomerVisible])
+}
+
+model ProductAllocationMovement {
+  id                 Int      @id @default(autoincrement())
+  productId          Int
+  /// ALLOCATE_IN | DEALLOCATE_OUT | ADJUSTMENT | REVERSAL
+  movementType       String
+  quantityDeltaUnits Int
+  balanceBeforeUnits Int
+  balanceAfterUnits  Int
+  movementDate       DateTime
+  sourceFlockId      Int?
+  orderId            Int?
+  idempotencyKey     String?  @unique
+  reversedMovementId Int?     @unique
+  reason             String?
+  notes              String?
+  recordedById       Int
+  createdAt          DateTime @default(now())
+
+  product          Product                    @relation(fields: [productId], references: [id], onDelete: Restrict)
+  sourceFlock      Flock?                     @relation(fields: [sourceFlockId], references: [id], onDelete: Restrict)
+  order            Order?                     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  recordedBy       User                       @relation("ProductMovementRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+  reversedMovement ProductAllocationMovement? @relation("ProductMovementReversal", fields: [reversedMovementId], references: [id], onDelete: Restrict)
+  reversedBy       ProductAllocationMovement? @relation("ProductMovementReversal")
+  eggAllocations   EggCollectionAllocation[]
+
+  @@index([productId, movementDate])
+  @@index([movementType, movementDate])
+  @@index([sourceFlockId])
+  @@index([orderId])
+}
+
+model EggCollectionAllocation {
+  id              Int      @id @default(autoincrement())
+  movementId      Int
+  productId       Int
+  eggCollectionId Int
+  allocatedEggs   Int
+  createdAt       DateTime @default(now())
+
+  movement      ProductAllocationMovement @relation(fields: [movementId], references: [id], onDelete: Restrict)
+  product       Product                   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  eggCollection EggCollection             @relation(fields: [eggCollectionId], references: [id], onDelete: Restrict)
+
+  @@unique([movementId, eggCollectionId])
+  @@index([eggCollectionId])
+  @@index([productId])
+}
+
+model Cart {
+  id        Int        @id @default(autoincrement())
+  userId    Int        @unique
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  user  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items CartItem[]
+}
+
+model CartItem {
+  id            Int      @id @default(autoincrement())
+  cartId        Int
+  productId     Int
+  quantityUnits Int
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  cart    Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([cartId, productId])
+  @@index([productId])
+}
+
+model DeliveryZone {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique
+  description String?
+  feeMinor    Int
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  orders Order[]
+}
+
+model Order {
+  id                   Int       @id @default(autoincrement())
+  orderNumber          String    @unique
+  customerId           Int
+  /// PENDING_PAYMENT | CONFIRMED | PREPARING | READY_FOR_DISPATCH | DISPATCHED | DELIVERED | COMPLETED | EXPIRED | CANCELLED | REFUNDED
+  status               String
+  /// UNPAID | PARTIALLY_PAID | PAID | PARTIALLY_REFUNDED | REFUNDED (derived from verified payments & processed refunds)
+  paymentStatus        String    @default("UNPAID")
+  /// FARM_COLLECTION | FARM_DELIVERY
+  fulfilmentMethod     String
+  /// MPESA_STK | MPESA_MANUAL | BANK_TRANSFER | CASH
+  paymentMethod        String
+  deliveryZoneId       Int?
+  deliveryAddress      String?
+  deliveryPhone        String?
+  subtotalMinor        Int
+  deliveryFeeMinor     Int       @default(0)
+  totalMinor           Int
+  idempotencyKey       String    @unique
+  reservationExpiresAt DateTime?
+  notes                String?
+  confirmedAt          DateTime?
+  dispatchedAt         DateTime?
+  deliveredAt          DateTime?
+  completedAt          DateTime?
+  cancelledAt          DateTime?
+  cancelledById        Int?
+  cancellationReason   String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  customer      User                        @relation("OrderCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  cancelledBy   User?                       @relation("OrderCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  deliveryZone  DeliveryZone?               @relation(fields: [deliveryZoneId], references: [id], onDelete: Restrict)
+  items         OrderItem[]
+  reservations  StockReservation[]
+  statusHistory OrderStatusHistory[]
+  payments      PaymentTransaction[]
+  refunds       Refund[]
+  delivery      Delivery?
+  stockMovements ProductAllocationMovement[]
+
+  @@index([customerId, createdAt])
+  @@index([status, createdAt])
+  @@index([paymentStatus])
+  @@index([reservationExpiresAt])
+}
+
+model OrderItem {
+  id                     Int      @id @default(autoincrement())
+  orderId                Int
+  productId              Int
+  skuSnapshot            String
+  nameSnapshot           String
+  saleUnitLabelSnapshot  String
+  unitPriceMinorSnapshot Int
+  quantityUnits          Int
+  lineTotalMinor         Int
+  createdAt              DateTime @default(now())
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, productId])
+  @@index([productId])
+}
+
+model StockReservation {
+  id            Int       @id @default(autoincrement())
+  orderId       Int
+  productId     Int
+  quantityUnits Int
+  /// ACTIVE | RELEASED | FULFILLED | EXPIRED
+  status        String
+  expiresAt     DateTime?
+  releasedAt    DateTime?
+  fulfilledAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, productId])
+  @@index([productId, status])
+  @@index([status, expiresAt])
+}
+
+model OrderStatusHistory {
+  id         Int      @id @default(autoincrement())
+  orderId    Int
+  fromStatus String?
+  toStatus   String
+  actorId    Int?
+  reason     String?
+  createdAt  DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  actor User? @relation("OrderStatusActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, createdAt])
+}
+
+model PaymentTransaction {
+  id                Int       @id @default(autoincrement())
+  orderId           Int
+  /// MPESA_STK | MPESA_MANUAL | BANK_TRANSFER | CASH
+  method            String
+  /// PENDING | VERIFIED | FAILED | REVERSED
+  status            String
+  amountMinor       Int
+  externalRef       String?   @unique
+  checkoutRequestId String?   @unique
+  idempotencyKey    String    @unique
+  recordedById      Int?
+  verifiedById      Int?
+  verifiedAt        DateTime?
+  failureReason     String?
+  rawCallbackMeta   String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  recordedBy User?    @relation("PaymentRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+  verifiedBy User?    @relation("PaymentVerifiedBy", fields: [verifiedById], references: [id], onDelete: Restrict)
+  refunds    Refund[]
+
+  @@index([orderId, status])
+}
+
+model Refund {
+  id                   Int       @id @default(autoincrement())
+  orderId              Int
+  paymentTransactionId Int
+  amountMinor          Int
+  /// REQUESTED | APPROVED | PROCESSED | FAILED
+  status               String
+  reason               String
+  externalRef          String?   @unique
+  idempotencyKey       String    @unique
+  requestedById        Int
+  approvedById         Int?
+  processedAt          DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  order              Order              @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  paymentTransaction PaymentTransaction @relation(fields: [paymentTransactionId], references: [id], onDelete: Restrict)
+  requestedBy        User               @relation("RefundRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  approvedBy         User?              @relation("RefundApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+
+  @@index([orderId, status])
+}
+
+model Delivery {
+  id            Int       @id @default(autoincrement())
+  orderId       Int       @unique
+  driverId      Int?
+  assignedById  Int?
+  /// PENDING | ASSIGNED | IN_TRANSIT | DELIVERED | FAILED
+  status        String
+  scheduledDate DateTime?
+  dispatchedAt  DateTime?
+  deliveredAt   DateTime?
+  recipientName String?
+  proofNotes    String?
+  failureReason String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  order      Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  driver     User? @relation("DeliveryDriver", fields: [driverId], references: [id], onDelete: Restrict)
+  assignedBy User? @relation("DeliveryAssignedBy", fields: [assignedById], references: [id], onDelete: Restrict)
+
+  @@index([driverId, status])
+  @@index([status, scheduledDate])
 }

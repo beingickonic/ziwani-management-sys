@@ -16,8 +16,16 @@ describe('role-aware navigation', () => {
   it('gives dispatchers only orders and deliveries', () => {
     expect(labels('DISPATCHER')).toEqual(['Orders', 'Deliveries']);
   });
-  it('gives customers and drivers a single page each', () => {
-    expect(labels('CUSTOMER')).toEqual(['Home']);
+  it('gives customers portal navigation and drivers a single page', () => {
+    expect(labels('CUSTOMER')).toEqual([
+      'Home',
+      'Products',
+      'My Orders',
+      'Deliveries',
+      'Notifications',
+      'My Account',
+      'Help & Support',
+    ]);
     expect(labels('DRIVER')).toEqual(['My deliveries']);
   });
   it('bottom bar for admin has Today, Records, Orders, Reports and the rest under More', () => {

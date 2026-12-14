@@ -29,10 +29,12 @@ Ziwani Management replaces paper clipboards and scattered farm notebooks with on
 - **Feed Management (`/feed`, `/api/feed/*`):** Feed types, integer-gram stock ledger, receipts, flock/house issuances, adjustments, reversals, idempotency, and ledger balance reconciliation.
 - **Poultry Health, Vaccinations, Medications, Treatments & Withdrawals (`/health`, `/api/poultry-health/*`):** Health incidents and clinical observations (with atomic mortality linkage), veterinary consultations (`vetContact` masked for `WORKER`), vaccine catalogue/schedules/records and manual reminder sync, medication batch inventory and reconciliation, treatment plans vs. atomic stock-deducted administrations, and independent `EGG`/`MEAT` withdrawal restrictions with authoritative eligibility checks.
 
+- **Customer Portal (`/home`, `/home/notifications`, `/home/account`, `/home/support`, `/api/auth/profile`, `/api/auth/change-password`, `/api/notifications/*`):** Personalized customer dashboard with account status, live notifications, self-service profile updates, password rotation, farm support details, and honest unavailable states for upcoming Products, Orders, and Deliveries modules.
+
 ### Planned / Placeholder Routes (Future Phases)
-The role-aware application shell, navigation, and route guards are live, while the following module pages currently render `"This module is not built yet."`:
+The role-aware application shell, navigation, and route guards are live, while the following module pages currently render unavailable/placeholder states:
 - **Money & Procurement:** Finance (`/finance`), Suppliers (`/suppliers`)
-- **Sales & Delivery:** Customers (`/customers`), Orders (`/orders`), Deliveries (`/deliveries`), Driver portal (`/driver`), Customer home (`/home`)
+- **Sales & Delivery:** Customers (`/customers`), Orders (`/orders`, `/home/orders`), Deliveries (`/deliveries`, `/home/deliveries`), Products catalogue (`/home/products`), Driver portal (`/driver`)
 - **Insights:** Reports (`/reports`)
 
 ---

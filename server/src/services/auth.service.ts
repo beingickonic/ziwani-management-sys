@@ -1,4 +1,13 @@
-import { MAX_FAILED_LOGINS, TIMEZONE, isRole, type AuthUser, type LoginInput, type RegisterInput } from '@ziwani/shared';
+import {
+  MAX_FAILED_LOGINS,
+  TIMEZONE,
+  isRole,
+  type AuthUser,
+  type ChangePasswordInput,
+  type LoginInput,
+  type RegisterInput,
+  type UpdateProfileInput,
+} from '@ziwani/shared';
 import type { User } from '@prisma/client';
 import { config } from '../config';
 import { HttpError, conflict, unauthorized } from '../lib/httpError';
@@ -14,8 +23,10 @@ export function toAuthUser(user: User): AuthUser {
     email: user.email,
     fullName: user.fullName,
     phone: user.phone,
+    address: user.address,
     role: user.role,
     status: user.status as AuthUser['status'],
+    createdAt: user.createdAt.toISOString(),
   };
 }
 
@@ -133,4 +144,64 @@ export async function registerCustomer(input: RegisterInput, ip: string | undefi
 /** Invalidates every session for the user (tokens carry the old version). */
 export async function revokeSessions(userId: number): Promise<void> {
   await prisma.user.update({ where: { id: userId }, data: { tokenVersion: { increment: 1 } } });
+}
+
+export async function updateOwnProfile(
+  userId: number,
+  input: UpdateProfileInput,
+  ip: string | undefined,
+): Promise<AuthUser> {
+  const updated = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      fullName: input.fullName,
+      phone: input.phone ?? null,
+      address: input.address ?? null,
+    },
+  });
+  await audit({
+    userId,
+    action: 'PROFILE_UPDATED',
+    entity: 'User',
+    entityId: userId,
+    ipAddress: ip,
+  });
+  return toAuthUser(updated);
+}
+
+export async function changeOwnPassword(
+  userId: number,
+  input: ChangePasswordInput,
+  ip: string | undefined,
+): Promise<LoginResult> {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user) throw unauthorized('Your session has expired. Sign in again.');
+
+  const ok = await verifyPassword(input.currentPassword, user.passwordHash);
+  if (!ok) {
+    await audit({
+      userId,
+      action: 'PASSWORD_CHANGE_FAILED',
+      entity: 'User',
+      entityId: userId,
+      ipAddress: ip,
+    });
+    throw unauthorized('Current password is incorrect.');
+  }
+
+  const passwordHash = await hashPassword(input.newPassword);
+  const updated = await prisma.user.update({
+    where: { id: userId },
+    data: { passwordHash, tokenVersion: { increment: 1 } },
+  });
+  await audit({
+    userId,
+    action: 'PASSWORD_CHANGED',
+    entity: 'User',
+    entityId: userId,
+    ipAddress: ip,
+  });
+
+  const sessionToken = signSessionToken(updated.id, updated.tokenVersion);
+  return { user: toAuthUser(updated), sessionToken, csrfToken: csrfTokenFor(sessionToken) };
 }

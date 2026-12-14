@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { auditRouter } from './audit.routes';
 import { authRouter } from './auth.routes';
+import { cartRouter } from './cart.routes';
 import { dashboardRouter } from './dashboard.routes';
 import { eggsRouter } from './eggs.routes';
 import { feedRouter } from './feed.routes';
@@ -8,7 +9,9 @@ import { flocksRouter } from './flocks.routes';
 import { healthRouter } from './health.routes';
 import { housesRouter } from './houses.routes';
 import { notificationsRouter } from './notifications.routes';
+import { deliveryZonesRouter, ordersRouter } from './orders.routes';
 import { poultryHealthRouter } from './poultryHealth.routes';
+import { catalogueRouter, productsRouter } from './products.routes';
 import { usersRouter } from './users.routes';
 
 export const apiRouter = Router();
@@ -23,3 +26,8 @@ apiRouter.use('/flocks', flocksRouter);
 apiRouter.use('/eggs', eggsRouter);
 apiRouter.use('/feed', feedRouter);
 apiRouter.use('/poultry-health', poultryHealthRouter);
+apiRouter.use('/products', productsRouter);
+apiRouter.use('/catalogue', catalogueRouter);
+apiRouter.use('/cart', cartRouter);
+apiRouter.use('/delivery-zones', deliveryZonesRouter);
+apiRouter.use('/orders', ordersRouter);

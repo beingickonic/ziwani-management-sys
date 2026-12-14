@@ -6,13 +6,24 @@ import { FeedPage } from '../pages/FeedPage';
 import { FlockDetailPage } from '../pages/FlockDetailPage';
 import { FlocksPage } from '../pages/FlocksPage';
 import { HealthPage } from '../pages/HealthPage';
-import { HomePage } from '../pages/HomePage';
+import { CustomerCataloguePage } from '../pages/CustomerCataloguePage';
+import { CustomerProductDetailPage } from '../pages/CustomerProductDetailPage';
+import {
+  CustomerAccountPage,
+  CustomerDeliveriesPage,
+  CustomerNotificationsPage,
+  CustomerOrdersPage,
+  CustomerSupportPage,
+  HomePage,
+} from '../pages/HomePage';
 import { HouseDetailPage } from '../pages/HouseDetailPage';
 import { HousesPage } from '../pages/HousesPage';
 import { LandingPage } from '../pages/LandingPage';
 import { LoginPage } from '../pages/LoginPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { PlaceholderPage } from '../pages/PlaceholderPage';
+import { ProductDetailPage } from '../pages/ProductDetailPage';
+import { ProductsPage } from '../pages/ProductsPage';
 import { RegisterPage } from '../pages/RegisterPage';
 import { TodayPage } from '../pages/TodayPage';
 import { UsersPage } from '../pages/UsersPage';
@@ -38,6 +49,8 @@ export function App() {
             <Route path="/eggs" element={<EggsPage />} />
             <Route path="/feed" element={<FeedPage />} />
             <Route path="/health" element={<HealthPage />} />
+            <Route path="/products" element={<ProductsPage />} />
+            <Route path="/products/:id" element={<ProductDetailPage />} />
           </Route>
           <Route element={<RequireRole roles={['ADMIN', 'MANAGER']} />}>
             <Route path="/finance" element={<PlaceholderPage title="Finance" />} />
@@ -54,6 +67,13 @@ export function App() {
           </Route>
           <Route element={<RequireRole roles={['CUSTOMER']} />}>
             <Route path="/home" element={<HomePage />} />
+            <Route path="/home/products" element={<CustomerCataloguePage />} />
+            <Route path="/home/products/:id" element={<CustomerProductDetailPage />} />
+            <Route path="/home/orders" element={<CustomerOrdersPage />} />
+            <Route path="/home/deliveries" element={<CustomerDeliveriesPage />} />
+            <Route path="/home/notifications" element={<CustomerNotificationsPage />} />
+            <Route path="/home/account" element={<CustomerAccountPage />} />
+            <Route path="/home/support" element={<CustomerSupportPage />} />
           </Route>
           <Route element={<RequireRole roles={['DRIVER']} />}>
             <Route path="/driver" element={<DriverPage />} />

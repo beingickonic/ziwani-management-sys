@@ -168,3 +168,56 @@ export type WithdrawalStatus = (typeof WITHDRAWAL_STATUSES)[number];
 
 export const WITHDRAWAL_RESTRICTION_TYPES = ['EGG', 'MEAT'] as const;
 export type WithdrawalRestrictionType = (typeof WITHDRAWAL_RESTRICTION_TYPES)[number];
+
+export const PRODUCT_CATEGORIES = ['EGGS', 'POULTRY', 'MANURE', 'BY_PRODUCT', 'OTHER'] as const;
+export type ProductCategory = (typeof PRODUCT_CATEGORIES)[number];
+
+export const PRODUCT_BASE_UNIT_TYPES = ['EGG_PIECES', 'BIRDS', 'GRAMS', 'UNITS'] as const;
+export type ProductBaseUnitType = (typeof PRODUCT_BASE_UNIT_TYPES)[number];
+
+export const PRODUCT_MOVEMENT_TYPES = ['ALLOCATE_IN', 'DEALLOCATE_OUT', 'ADJUSTMENT', 'REVERSAL'] as const;
+export type ProductMovementType = (typeof PRODUCT_MOVEMENT_TYPES)[number];
+
+export const PRODUCT_AVAILABILITY_STATUSES = ['IN_STOCK', 'LOW_STOCK', 'OUT_OF_STOCK'] as const;
+export type ProductAvailabilityStatus = (typeof PRODUCT_AVAILABILITY_STATUSES)[number];
+
+export const ORDER_STATUSES = [
+  'PENDING_PAYMENT',
+  'CONFIRMED',
+  'PREPARING',
+  'READY_FOR_DISPATCH',
+  'DISPATCHED',
+  'DELIVERED',
+  'COMPLETED',
+  'EXPIRED',
+  'CANCELLED',
+  'REFUNDED',
+] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+export const PAYMENT_STATUSES = [
+  'UNPAID',
+  'PARTIALLY_PAID',
+  'PAID',
+  'PARTIALLY_REFUNDED',
+  'REFUNDED',
+] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+
+export const FULFILMENT_METHODS = ['FARM_COLLECTION', 'FARM_DELIVERY'] as const;
+export type FulfilmentMethod = (typeof FULFILMENT_METHODS)[number];
+
+export const PAYMENT_METHODS = ['MPESA_STK', 'MPESA_MANUAL', 'BANK_TRANSFER', 'CASH'] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+export const PAYMENT_TRANSACTION_STATUSES = ['PENDING', 'VERIFIED', 'FAILED', 'REVERSED'] as const;
+export type PaymentTransactionStatus = (typeof PAYMENT_TRANSACTION_STATUSES)[number];
+
+export const REFUND_STATUSES = ['REQUESTED', 'APPROVED', 'PROCESSED', 'FAILED'] as const;
+export type RefundStatus = (typeof REFUND_STATUSES)[number];
+
+export const STOCK_RESERVATION_STATUSES = ['ACTIVE', 'RELEASED', 'FULFILLED', 'EXPIRED'] as const;
+export type StockReservationStatus = (typeof STOCK_RESERVATION_STATUSES)[number];
+
+export const DELIVERY_STATUSES = ['PENDING', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED', 'FAILED'] as const;
+export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];

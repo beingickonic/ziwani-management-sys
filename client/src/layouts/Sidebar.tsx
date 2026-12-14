@@ -26,6 +26,7 @@ export function Sidebar({ role, onSignOut }: SidebarProps) {
                 <li key={to}>
                   <NavLink
                     to={to}
+                    end={to === '/home'}
                     className={({ isActive }) =>
                       cn(
                         'flex min-h-[40px] items-center gap-md border-l-4 px-lg py-sm text-body-medium transition-colors duration-state-change',

@@ -12,6 +12,20 @@ export const app = createApp();
 export const PASSWORD = 'Correct-horse-9';
 
 export async function resetDb() {
+  await prisma.delivery.deleteMany();
+  await prisma.refund.deleteMany();
+  await prisma.paymentTransaction.deleteMany();
+  await prisma.orderStatusHistory.deleteMany();
+  await prisma.stockReservation.deleteMany();
+  await prisma.orderItem.deleteMany();
+  await prisma.order.deleteMany();
+  await prisma.deliveryZone.deleteMany();
+  await prisma.cartItem.deleteMany();
+  await prisma.cart.deleteMany();
+  await prisma.eggCollectionAllocation.deleteMany();
+  await prisma.productAllocationMovement.updateMany({ data: { reversedMovementId: null } });
+  await prisma.productAllocationMovement.deleteMany();
+  await prisma.product.deleteMany();
   await prisma.withdrawalRestriction.updateMany({ data: { supersedesRestrictionId: null } });
   await prisma.withdrawalRestriction.deleteMany();
   await prisma.treatmentAdministration.deleteMany();

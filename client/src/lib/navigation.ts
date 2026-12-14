@@ -1,12 +1,16 @@
 import type { Role } from '@ziwani/shared';
 import {
+  Bell,
   Bird,
   Egg,
   FileBarChart,
   HeartPulse,
+  HelpCircle,
   Home,
   LayoutDashboard,
+  Package,
   Truck,
+  User,
   Users,
   UsersRound,
   Wallet,
@@ -55,6 +59,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Sales',
     items: [
+      { label: 'Products', to: '/products', icon: Package, roles: OFFICE },
       { label: 'Customers', to: '/customers', icon: UsersRound, roles: OFFICE },
       { label: 'Orders', to: '/orders', icon: ShoppingCart, roles: [...OFFICE, 'DISPATCHER'] },
       { label: 'Deliveries', to: '/deliveries', icon: Truck, roles: [...OFFICE, 'DISPATCHER'] },
@@ -72,6 +77,12 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Your account',
     items: [
       { label: 'Home', to: '/home', icon: Home, roles: ['CUSTOMER'] },
+      { label: 'Products', to: '/home/products', icon: Package, roles: ['CUSTOMER'] },
+      { label: 'My Orders', to: '/home/orders', icon: ShoppingCart, roles: ['CUSTOMER'] },
+      { label: 'Deliveries', to: '/home/deliveries', icon: Truck, roles: ['CUSTOMER'] },
+      { label: 'Notifications', to: '/home/notifications', icon: Bell, roles: ['CUSTOMER'] },
+      { label: 'My Account', to: '/home/account', icon: User, roles: ['CUSTOMER'] },
+      { label: 'Help & Support', to: '/home/support', icon: HelpCircle, roles: ['CUSTOMER'] },
       { label: 'My deliveries', to: '/driver', icon: Bird, roles: ['DRIVER'] },
     ],
   },
@@ -101,6 +112,8 @@ export const BOTTOM_TABS: BottomTab[] = [
   { label: 'Orders', to: '/orders', icon: ShoppingCart, roles: [...OFFICE, 'DISPATCHER'] },
   { label: 'Reports', to: '/reports', icon: FileBarChart, roles: OFFICE },
   { label: 'Home', to: '/home', icon: Home, roles: ['CUSTOMER'] },
+  { label: 'Notifications', to: '/home/notifications', icon: Bell, roles: ['CUSTOMER'] },
+  { label: 'My Account', to: '/home/account', icon: User, roles: ['CUSTOMER'] },
   { label: 'My deliveries', to: '/driver', icon: Truck, roles: ['DRIVER'] },
   { label: 'Deliveries', to: '/deliveries', icon: Truck, roles: ['DISPATCHER'] },
 ];

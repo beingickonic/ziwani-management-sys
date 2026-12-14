@@ -6,6 +6,7 @@ import {
   FLOCK_PURPOSES,
   FLOCK_STATUSES,
   FOLLOW_UP_STATUSES,
+  FULFILMENT_METHODS,
   HEALTH_INCIDENT_STATUSES,
   HEALTH_SEVERITIES,
   HOUSE_STATUSES,
@@ -14,8 +15,13 @@ import {
   MEDICATION_FORMULATIONS,
   MEDICATION_MOVEMENT_TYPES,
   MEDICATION_PRODUCT_TYPES,
+  ORDER_STATUSES,
   PASSWORD_MIN_LENGTH,
+  PAYMENT_METHODS,
+  PAYMENT_STATUSES,
   POULTRY_TYPES,
+  PRODUCT_BASE_UNIT_TYPES,
+  PRODUCT_CATEGORIES,
   ROLES,
   TREATMENT_EVENT_TYPES,
   TREATMENT_STATUSES,
@@ -27,6 +33,7 @@ import {
   WITHDRAWAL_STATUSES,
 } from './constants';
 import { hasAtMostThreeDecimals } from './feedUnits';
+import { isValidHttpsImageUrl, MAX_SAFE_PRODUCT_UNITS } from './productUnits';
 
 export const emailSchema = z
   .string({ required_error: 'Enter your email' })
@@ -68,6 +75,25 @@ export type RegisterInput = z.infer<typeof registerSchema>;
 
 export const resetPasswordSchema = z.object({ newPassword: passwordSchema });
 export const rejectCustomerSchema = z.object({ reason: z.string().trim().max(300).optional() });
+
+export const updateProfileSchema = z.object({
+  fullName: z.string({ required_error: 'Enter your full name' }).trim().min(2, 'Enter your full name').max(100),
+  phone: phoneSchema.optional().or(z.literal('')).transform((v) => (v ? v : null)),
+  address: z
+    .string()
+    .trim()
+    .max(300)
+    .optional()
+    .or(z.literal(''))
+    .transform((v) => (v ? v : null)),
+});
+export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string({ required_error: 'Enter your current password' }).min(1, 'Enter your current password').max(128),
+  newPassword: passwordSchema,
+});
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 
 export const STAFF_CREATE_ROLES = ['ADMIN', 'MANAGER', 'WORKER', 'DISPATCHER', 'DRIVER'] as const;
 
@@ -1221,3 +1247,292 @@ export const healthOperationsDashboardQuerySchema = z.object({
   expiringSoonDays: z.coerce.number().int().min(1).max(30).default(3),
 });
 export type HealthOperationsDashboardQuery = z.infer<typeof healthOperationsDashboardQuerySchema>;
+
+// ─── Phase 4B: Product Catalogue & Saleable Stock Allocation ─────────────────
+
+export const productSkuSchema = z
+  .string({ required_error: 'Enter a product SKU' })
+  .trim()
+  .min(2, 'SKU must be at least 2 characters')
+  .max(32, 'SKU must be 32 characters or fewer')
+  .regex(/^[A-Za-z0-9_-]+$/, 'SKU may use letters, numbers, hyphens, and underscores only')
+  .transform((v) => v.toUpperCase());
+
+export const productImageUrlSchema = z
+  .string()
+  .trim()
+  .max(500, 'Image URL must be 500 characters or fewer')
+  .optional()
+  .nullable()
+  .transform((v) => (v ? v : null))
+  .refine((v) => v === null || isValidHttpsImageUrl(v), {
+    message: 'Image URL must be a valid https:// URL',
+  });
+
+export const productIdempotencyKeySchema = z
+  .string({ required_error: 'Missing idempotency key' })
+  .trim()
+  .min(8, 'Idempotency key must be at least 8 characters')
+  .max(120, 'Idempotency key must be 120 characters or fewer')
+  .regex(/^[A-Za-z0-9_.:-]+$/, 'Invalid idempotency key format');
+
+export const createProductSchema = z
+  .object({
+    sku: productSkuSchema,
+    name: z.string({ required_error: 'Enter product name' }).trim().min(2, 'Enter product name').max(120),
+    category: z.enum(PRODUCT_CATEGORIES, { required_error: 'Choose a category' }),
+    description: z.string().trim().max(1000).optional().nullable().transform((v) => (v ? v : null)),
+    imageUrl: productImageUrlSchema,
+    saleUnitLabel: z.string({ required_error: 'Enter sale unit label' }).trim().min(1).max(60),
+    eggPackagingUnitId: z.coerce.number().int().positive().optional().nullable(),
+    baseUnitType: z.enum(PRODUCT_BASE_UNIT_TYPES, { required_error: 'Choose a base unit type' }),
+    baseUnitsPerSaleUnit: z.coerce.number().int().min(1).max(MAX_SAFE_PRODUCT_UNITS).default(1),
+    unitPriceMinor: z.coerce.number().int().min(1, 'Selling price must be greater than zero').max(100_000_000),
+    lowStockThresholdUnits: z.coerce.number().int().min(0).max(MAX_SAFE_PRODUCT_UNITS).optional().nullable(),
+    isActive: z.boolean().default(true),
+    isCustomerVisible: z.boolean().default(false),
+  })
+  .superRefine((v, ctx) => {
+    if (v.category === 'EGGS' && v.baseUnitType !== 'EGG_PIECES') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['baseUnitType'],
+        message: 'Egg products must use EGG_PIECES as the base unit type.',
+      });
+    }
+    if (v.category === 'POULTRY' && v.baseUnitType === 'EGG_PIECES') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['baseUnitType'],
+        message: 'Live poultry products cannot use EGG_PIECES.',
+      });
+    }
+    if (v.eggPackagingUnitId && v.category !== 'EGGS') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['eggPackagingUnitId'],
+        message: 'Egg packaging configuration may only be linked to EGGS products.',
+      });
+    }
+  });
+export type CreateProductInput = z.infer<typeof createProductSchema>;
+
+export const updateProductSchema = z
+  .object({
+    name: z.string().trim().min(2).max(120).optional(),
+    description: z.string().trim().max(1000).optional().nullable(),
+    imageUrl: productImageUrlSchema,
+    saleUnitLabel: z.string().trim().min(1).max(60).optional(),
+    unitPriceMinor: z.coerce.number().int().min(1, 'Selling price must be greater than zero').max(100_000_000).optional(),
+    lowStockThresholdUnits: z.coerce.number().int().min(0).max(MAX_SAFE_PRODUCT_UNITS).optional().nullable(),
+    isActive: z.boolean().optional(),
+    isCustomerVisible: z.boolean().optional(),
+  })
+  .refine((v) => Object.values(v).some((val) => val !== undefined), {
+    message: 'Provide at least one product field to update.',
+  });
+export type UpdateProductInput = z.infer<typeof updateProductSchema>;
+
+export const allocateProductStockSchema = z.object({
+  movementType: z.enum(['ALLOCATE_IN', 'DEALLOCATE_OUT']),
+  quantityUnits: z.coerce.number().int().min(1).max(MAX_SAFE_PRODUCT_UNITS),
+  movementDate: isoDateStringSchema,
+  sourceFlockId: z.coerce.number().int().positive().optional().nullable(),
+  eggCollectionAllocations: z
+    .array(
+      z.object({
+        eggCollectionId: z.coerce.number().int().positive(),
+        allocatedEggs: z.coerce.number().int().min(1).max(MAX_SAFE_PRODUCT_UNITS),
+      }),
+    )
+    .optional(),
+  idempotencyKey: productIdempotencyKeySchema,
+  reason: z.string({ required_error: 'Enter a reason' }).trim().min(2).max(300),
+  notes: z.string().trim().max(500).optional().nullable(),
+});
+export type AllocateProductStockInput = z.infer<typeof allocateProductStockSchema>;
+
+export const adjustProductStockSchema = z.object({
+  quantityDeltaUnits: z.coerce
+    .number()
+    .int()
+    .min(-MAX_SAFE_PRODUCT_UNITS)
+    .max(MAX_SAFE_PRODUCT_UNITS)
+    .refine((v) => v !== 0, 'Adjustment delta cannot be zero'),
+  movementDate: isoDateStringSchema,
+  idempotencyKey: productIdempotencyKeySchema,
+  reason: z.string({ required_error: 'Enter adjustment reason' }).trim().min(2).max(300),
+  notes: z.string().trim().max(500).optional().nullable(),
+});
+export type AdjustProductStockInput = z.infer<typeof adjustProductStockSchema>;
+
+export const reverseProductMovementSchema = z.object({
+  idempotencyKey: productIdempotencyKeySchema,
+  reason: z.string({ required_error: 'Enter reversal reason' }).trim().min(2).max(300),
+  notes: z.string().trim().max(500).optional().nullable(),
+});
+export type ReverseProductMovementInput = z.infer<typeof reverseProductMovementSchema>;
+
+export const productListQuerySchema = z.object({
+  search: z.string().trim().max(100).optional(),
+  category: z.enum(PRODUCT_CATEGORIES).optional(),
+  isActive: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  isCustomerVisible: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+});
+export type ProductListQuery = z.infer<typeof productListQuerySchema>;
+
+export const catalogueQuerySchema = z.object({
+  search: z.string().trim().max(100).optional(),
+  category: z.enum(PRODUCT_CATEGORIES).optional(),
+});
+export type CatalogueQuery = z.infer<typeof catalogueQuerySchema>;
+
+export const productMovementListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type ProductMovementListQuery = z.infer<typeof productMovementListQuerySchema>;
+
+// ─── Phase 4C.1 Customer Ordering, Payments & Fulfilment ─────────────────────
+
+export const cartUpsertItemSchema = z
+  .object({
+    productId: z.coerce.number().int().positive('Select a valid product.'),
+    quantityUnits: z.coerce
+      .number()
+      .int('Quantity must be a whole number.')
+      .min(1, 'Quantity must be at least 1.')
+      .max(MAX_SAFE_PRODUCT_UNITS),
+  })
+  .strict();
+export type CartUpsertItemInput = z.infer<typeof cartUpsertItemSchema>;
+
+export const createDeliveryZoneSchema = z
+  .object({
+    name: z.string({ required_error: 'Enter zone name' }).trim().min(2).max(80),
+    description: z.string().trim().max(300).optional().nullable(),
+    feeMinor: z.coerce.number().int('Fee must be integer minor units').min(0).max(10_000_000),
+    isActive: z.boolean().default(true),
+  })
+  .strict();
+export type CreateDeliveryZoneInput = z.infer<typeof createDeliveryZoneSchema>;
+
+export const updateDeliveryZoneSchema = z
+  .object({
+    name: z.string().trim().min(2).max(80).optional(),
+    description: z.string().trim().max(300).optional().nullable(),
+    feeMinor: z.coerce.number().int('Fee must be integer minor units').min(0).max(10_000_000).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .strict()
+  .refine((v) => Object.values(v).some((val) => val !== undefined), {
+    message: 'Provide at least one delivery zone field to update.',
+  });
+export type UpdateDeliveryZoneInput = z.infer<typeof updateDeliveryZoneSchema>;
+
+export const createOrderSchema = z
+  .object({
+    fulfilmentMethod: z.enum(FULFILMENT_METHODS, { required_error: 'Choose collection or delivery.' }),
+    paymentMethod: z.enum(PAYMENT_METHODS, { required_error: 'Choose a payment method.' }),
+    deliveryZoneId: z.coerce.number().int().positive().optional().nullable(),
+    deliveryAddress: z.string().trim().max(300).optional().nullable(),
+    deliveryPhone: z.string().trim().min(7).max(25).optional().nullable(),
+    notes: z.string().trim().max(500).optional().nullable(),
+    idempotencyKey: productIdempotencyKeySchema,
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.fulfilmentMethod === 'FARM_DELIVERY') {
+      if (!v.deliveryZoneId) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['deliveryZoneId'],
+          message: 'Select a delivery zone for farm delivery.',
+        });
+      }
+      if (!v.deliveryAddress || v.deliveryAddress.trim().length < 3) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['deliveryAddress'],
+          message: 'Enter a delivery address.',
+        });
+      }
+      if (!v.deliveryPhone) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['deliveryPhone'],
+          message: 'Enter a contact phone number for delivery.',
+        });
+      }
+    }
+  });
+export type CreateOrderInput = z.infer<typeof createOrderSchema>;
+
+export const orderListQuerySchema = z.object({
+  status: z.enum(ORDER_STATUSES).optional(),
+  paymentStatus: z.enum(PAYMENT_STATUSES).optional(),
+  fulfilmentMethod: z.enum(FULFILMENT_METHODS).optional(),
+  search: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type OrderListQuery = z.infer<typeof orderListQuerySchema>;
+
+export const cancelOrderSchema = z
+  .object({
+    reason: z.string({ required_error: 'Enter a cancellation reason' }).trim().min(3).max(300),
+  })
+  .strict();
+export type CancelOrderInput = z.infer<typeof cancelOrderSchema>;
+
+export const updateOrderStatusSchema = z
+  .object({
+    toStatus: z.enum(ORDER_STATUSES),
+    reason: z.string().trim().max(300).optional().nullable(),
+  })
+  .strict();
+export type UpdateOrderStatusInput = z.infer<typeof updateOrderStatusSchema>;
+
+export const recordPaymentAttemptSchema = z
+  .object({
+    method: z.enum(PAYMENT_METHODS),
+    amountMinor: z.coerce.number().int('Amount must be integer minor units').min(1).max(100_000_000),
+    externalRef: z.string().trim().min(3).max(80).optional().nullable(),
+    idempotencyKey: productIdempotencyKeySchema,
+  })
+  .strict();
+export type RecordPaymentAttemptInput = z.infer<typeof recordPaymentAttemptSchema>;
+
+export const verifyManualPaymentSchema = z
+  .object({
+    externalRef: z.string().trim().min(3).max(80).optional().nullable(),
+    notes: z.string().trim().max(300).optional().nullable(),
+  })
+  .strict();
+export type VerifyManualPaymentInput = z.infer<typeof verifyManualPaymentSchema>;
+
+export const createRefundSchema = z
+  .object({
+    paymentTransactionId: z.coerce.number().int().positive(),
+    amountMinor: z.coerce.number().int('Refund amount must be integer minor units').min(1).max(100_000_000),
+    reason: z.string({ required_error: 'Enter refund reason' }).trim().min(3).max(300),
+    idempotencyKey: productIdempotencyKeySchema,
+  })
+  .strict();
+export type CreateRefundInput = z.infer<typeof createRefundSchema>;
+
+export const recordDeliveryProofSchema = z
+  .object({
+    recipientName: z.string({ required_error: 'Enter recipient name' }).trim().min(2).max(120),
+    deliveredAt: isoDateStringSchema,
+    proofNotes: z.string().trim().max(500).optional().nullable(),
+  })
+  .strict();
+export type RecordDeliveryProofInput = z.infer<typeof recordDeliveryProofSchema>;
+
+export const failDeliverySchema = z
+  .object({
+    failureReason: z.string({ required_error: 'Enter failure reason' }).trim().min(3).max(300),
+  })
+  .strict();
+export type FailDeliveryInput = z.infer<typeof failDeliverySchema>;

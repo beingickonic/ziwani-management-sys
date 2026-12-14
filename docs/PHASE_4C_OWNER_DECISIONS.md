@@ -1,0 +1,17 @@
+# Phase 4C Owner Decisions — Business Rules Requiring Confirmation
+
+**Date:** 2026-12-14  
+**Purpose:** Document business policies that cannot be inferred from the codebase and require owner confirmation before Phase 4C implementation begins.
+
+---
+
+| # | Decision Area | Why It Matters | Recommended Default | Consequences of Alternative |
+|---|---|---|---|---|
+| 1 | **Payment Before vs After Stock Reservation** | Determines whether unpaid orders hold farm inventory and risk blocking paying customers. | **Reserve stock at order submission with a short TTL (e.g. 30–60 minutes for M-Pesa/online, or configurable for manual/cash)**, auto-releasing on expiry. | Reserving indefinitely without expiry locks inventory on abandoned orders; not reserving at submission risks overselling while customer pays. |
+| 2 | **Cash on Delivery / Farm Collection Policy** | Kenyan customers often pay via M-Pesa on delivery or cash at farm gate. | **Allow Farm Collection (Pay on Pickup or Prepay) and Delivery (Prepay M-Pesa / Verified Bank Transfer, or Cash on Delivery only for approved/repeat customers)**. | Allowing unverified Cash on Delivery for all new accounts increases failed-delivery losses and wasted poultry/egg logistics. |
+| 3 | **Delivery Zones & Fee Schedule** | Delivery fees affect order totals (`unitPriceMinor` + `deliveryFeeMinor`) and cannot be invented. | **Flat-rate Meru town / nearby zones table configured by ADMIN/MANAGER, plus free Farm Gate Collection**. | Free delivery everywhere erodes margins; ad-hoc driver-quoted fees break server-side total calculation and auditability. |
+| 4 | **Partial Fulfilment Policy** | Eggs/dressed birds can occasionally fall short during packing. | **All-or-nothing reservation at checkout; if a post-confirmation shortfall occurs, require ADMIN/MANAGER cancellation or customer-approved adjustment + refund** (no silent partial shipping). | Silent partial fulfilment causes customer disputes and mismatches between invoice/payment totals and delivered items. |
+| 5 | **Cancellation & Refund Window** | Defines when a customer can self-cancel vs requiring farm approval. | **Customer may self-cancel before `PREPARING` / `DISPATCHED`; once `DISPATCHED`, only ADMIN/MANAGER may cancel/refund**. | Allowing customer self-cancellation after dispatch strands drivers with perishable goods in transit. |
+| 6 | **M-Pesa Integration Timing** | Daraja API requires registered Till/Paybill credentials, SSL callback URL, and sandbox/production approval. | **Build Manual Payment Recording (M-Pesa Till/Paybill reference + Bank + Cash) in Phase 4C.4 first, then add automated Daraja STK Push & C2B/STK callback verification in Phase 4C.5**. | Blocking all ordering until Daraja production credentials are issued delays farm order management unnecessarily. |
+| 7 | **Proof of Delivery (POD) Requirement** | Prevents orders from being marked `DELIVERED`/`COMPLETED` without accountability. | **Require DRIVER (or ADMIN/MANAGER at farm gate) confirmation with recipient name/note (and optional PIN/OTP or photo in future)**. | Allowing unverified status clicks weakens dispute resolution and financial reconciliation. |
+| 8 | **Order Preparation Role (`WORKER` vs `MANAGER`)** | Determines whether farm workers can pack orders or only view preparation queues. | **ADMIN, MANAGER, and DISPATCHER manage order workflow; WORKER remains read-only or packing-checklist-only if explicitly authorized later**. | Granting `WORKER` payment or cancellation rights violates least-privilege financial controls. |

@@ -14,6 +14,10 @@ import type {
   MedicationMovementType,
   MedicationProductType,
   PoultryType,
+  ProductAvailabilityStatus,
+  ProductBaseUnitType,
+  ProductCategory,
+  ProductMovementType,
   Role,
   TreatmentEventType,
   TreatmentStatus,
@@ -30,8 +34,10 @@ export interface AuthUser {
   email: string;
   fullName: string;
   phone: string | null;
+  address: string | null;
   role: Role;
   status: UserStatus;
+  createdAt: string;
 }
 
 export interface AuthResponse {
@@ -944,4 +950,244 @@ export interface HealthOperationsDashboardSummary {
   medications: MedicationInventorySummary;
   treatments: TreatmentSummary;
   withdrawals: WithdrawalSummary;
+}
+
+export interface ProductItem {
+  id: number;
+  sku: string;
+  name: string;
+  category: ProductCategory;
+  description: string | null;
+  imageUrl: string | null;
+  saleUnitLabel: string;
+  eggPackagingUnitId: number | null;
+  eggPackagingCode: string | null;
+  baseUnitType: ProductBaseUnitType;
+  baseUnitsPerSaleUnit: number;
+  unitPriceMinor: number;
+  availableUnits: number;
+  lowStockThresholdUnits: number | null;
+  availabilityStatus: ProductAvailabilityStatus;
+  isActive: boolean;
+  isCustomerVisible: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CustomerCatalogueItem {
+  id: number;
+  sku: string;
+  name: string;
+  category: ProductCategory;
+  description: string | null;
+  imageUrl: string | null;
+  saleUnitLabel: string;
+  unitPriceMinor: number;
+  availabilityStatus: ProductAvailabilityStatus;
+}
+
+export interface EggCollectionAllocationItem {
+  id: number;
+  movementId: number;
+  productId: number;
+  eggCollectionId: number;
+  collectionDate: string;
+  flockReference: string;
+  allocatedEggs: number;
+  createdAt: string;
+}
+
+export interface ProductAllocationMovementItem {
+  id: number;
+  productId: number;
+  productSku: string;
+  productName: string;
+  movementType: ProductMovementType;
+  quantityDeltaUnits: number;
+  balanceBeforeUnits: number;
+  balanceAfterUnits: number;
+  movementDate: string;
+  sourceFlockId: number | null;
+  sourceFlockReference: string | null;
+  idempotencyKey: string | null;
+  reversedMovementId: number | null;
+  isReversed: boolean;
+  reason: string | null;
+  notes: string | null;
+  recordedById: number;
+  recordedByName: string;
+  eggAllocations: EggCollectionAllocationItem[];
+  createdAt: string;
+}
+
+export interface ProductStockSummary {
+  generatedAt: string;
+  totalProducts: number;
+  activeProducts: number;
+  customerVisibleProducts: number;
+  inStockCount: number;
+  lowStockCount: number;
+  outOfStockCount: number;
+  totalAvailableUnits: number;
+  recentMovements: ProductAllocationMovementItem[];
+}
+
+export interface ProductReconciliationMismatch {
+  productId: number;
+  sku: string;
+  name: string;
+  cachedAvailableUnits: number;
+  ledgerDerivedUnits: number;
+  eggAllocationsMatch: boolean;
+  details: string;
+}
+
+export interface ProductReconciliationReport {
+  generatedAt: string;
+  totalProductsChecked: number;
+  totalEggCollectionsChecked: number;
+  discrepanciesCount: number;
+  isReconciled: boolean;
+  mismatches: ProductReconciliationMismatch[];
+  eggCollectionDiscrepancies: Array<{
+    eggCollectionId: number;
+    flockReference: string;
+    collectionDate: string;
+    eligibleEggs: number;
+    netAllocatedEggs: number;
+    issue: string;
+  }>;
+}
+
+export interface CartItemDetail {
+  id: number;
+  productId: number;
+  sku: string;
+  name: string;
+  saleUnitLabel: string;
+  unitPriceMinor: number;
+  quantityUnits: number;
+  lineTotalMinor: number;
+  availabilityStatus: ProductAvailabilityStatus;
+  isAvailableForOrder: boolean;
+}
+
+export interface CartSummary {
+  id: number;
+  items: CartItemDetail[];
+  itemCount: number;
+  subtotalMinor: number;
+  updatedAt: string;
+}
+
+export interface DeliveryZoneItem {
+  id: number;
+  name: string;
+  description: string | null;
+  feeMinor: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OrderItemDetail {
+  id: number;
+  orderId: number;
+  productId: number;
+  skuSnapshot: string;
+  nameSnapshot: string;
+  saleUnitLabelSnapshot: string;
+  unitPriceMinorSnapshot: number;
+  quantityUnits: number;
+  lineTotalMinor: number;
+}
+
+export interface StockReservationItem {
+  id: number;
+  orderId: number;
+  productId: number;
+  quantityUnits: number;
+  status: import('./constants').StockReservationStatus;
+  expiresAt: string | null;
+  releasedAt: string | null;
+  fulfilledAt: string | null;
+}
+
+export interface OrderStatusHistoryItem {
+  id: number;
+  orderId: number;
+  fromStatus: import('./constants').OrderStatus | null;
+  toStatus: import('./constants').OrderStatus;
+  actorId: number | null;
+  actorName: string | null;
+  reason: string | null;
+  createdAt: string;
+}
+
+export interface PaymentTransactionItem {
+  id: number;
+  orderId: number;
+  method: import('./constants').PaymentMethod;
+  status: import('./constants').PaymentTransactionStatus;
+  amountMinor: number;
+  externalRef: string | null;
+  checkoutRequestId: string | null;
+  verifiedAt: string | null;
+  failureReason: string | null;
+  createdAt: string;
+}
+
+export interface RefundItem {
+  id: number;
+  orderId: number;
+  paymentTransactionId: number;
+  amountMinor: number;
+  status: import('./constants').RefundStatus;
+  reason: string;
+  externalRef: string | null;
+  processedAt: string | null;
+  createdAt: string;
+}
+
+export interface DeliveryItem {
+  id: number;
+  orderId: number;
+  driverId: number | null;
+  driverName: string | null;
+  status: import('./constants').DeliveryStatus;
+  scheduledDate: string | null;
+  dispatchedAt: string | null;
+  deliveredAt: string | null;
+  recipientName: string | null;
+  proofNotes: string | null;
+  failureReason: string | null;
+}
+
+export interface OrderSummary {
+  id: number;
+  orderNumber: string;
+  customerId: number;
+  customerName: string;
+  status: import('./constants').OrderStatus;
+  paymentStatus: import('./constants').PaymentStatus;
+  fulfilmentMethod: import('./constants').FulfilmentMethod;
+  paymentMethod: import('./constants').PaymentMethod;
+  subtotalMinor: number;
+  deliveryFeeMinor: number;
+  totalMinor: number;
+  reservationExpiresAt: string | null;
+  createdAt: string;
+}
+
+export interface OrderDetail extends OrderSummary {
+  deliveryZoneId: number | null;
+  deliveryZoneName: string | null;
+  deliveryAddress: string | null;
+  deliveryPhone: string | null;
+  notes: string | null;
+  items: OrderItemDetail[];
+  statusHistory: OrderStatusHistoryItem[];
+  payments: PaymentTransactionItem[];
+  refunds: RefundItem[];
+  delivery: DeliveryItem | null;
 }

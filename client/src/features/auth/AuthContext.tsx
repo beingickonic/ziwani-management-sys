@@ -10,6 +10,7 @@ interface AuthState {
   loading: boolean;
   signIn: (input: LoginInput) => Promise<AuthUser>;
   signOut: () => Promise<void>;
+  setAuthUser: (user: AuthUser, csrfToken?: string) => void;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -69,7 +70,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearSession();
   }, [clearSession]);
 
-  const value = useMemo(() => ({ user, loading, signIn, signOut }), [user, loading, signIn, signOut]);
+  const setAuthUser = useCallback((nextUser: AuthUser, csrfToken?: string) => {
+    if (csrfToken) setCsrfToken(csrfToken);
+    setUser(nextUser);
+  }, []);
+
+  const value = useMemo(
+    () => ({ user, loading, signIn, signOut, setAuthUser }),
+    [user, loading, signIn, signOut, setAuthUser],
+  );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
