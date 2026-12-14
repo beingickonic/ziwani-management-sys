@@ -87,7 +87,23 @@ describe('FlocksPage', () => {
     expect(screen.getByRole('status', { name: 'Loading flocks' })).toBeInTheDocument();
     expect((await screen.findAllByText('FLK-2026-01')).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('Isa Brown Batch A').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Birds placed to date')).toBeInTheDocument();
+    expect(screen.queryByText('Total flocks')).not.toBeInTheDocument();
+    expect(screen.getAllByText('01/12/2026').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Add flock')).toBeInTheDocument();
+  });
+
+  it('shows Not recorded when breed is empty', async () => {
+    vi.spyOn(flocksService, 'list').mockResolvedValue({
+      items: [{ ...sampleFlock, breed: null }],
+      total: 1,
+      page: 1,
+      pageSize: 15,
+    });
+    renderFlocks();
+    expect((await screen.findAllByText('FLK-2026-01')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Not recorded')).toBeInTheDocument();
+    expect(screen.queryByText('-')).not.toBeInTheDocument();
   });
 
   it('supports search, filtering, and pagination', async () => {

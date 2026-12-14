@@ -129,15 +129,7 @@ function AdminDashboardView() {
   const feed = feedQuery.data;
   const healthOps = healthOpsQuery.data;
   const todayIso = d.generatedAt.slice(0, 10);
-
-  const liveStats = [
-    { label: 'Total users', value: formatNumber(d.users.total) },
-    { label: 'Active accounts', value: formatNumber(d.users.active) },
-    { label: 'Pending approvals', value: formatNumber(d.users.pendingCustomers) },
-    { label: 'Disabled accounts', value: formatNumber(d.users.disabled) },
-    { label: 'Locked accounts', value: formatNumber(d.users.lockedOut) },
-    { label: 'Unread notifications', value: formatNumber(d.unreadNotifications) },
-  ];
+  const apiUnhealthy = d.systemHealth.status !== 'ok' || d.systemHealth.database !== 'connected';
 
   const pendingColumns: Column<PendingCustomer>[] = [
     { key: 'name', header: 'Name', primary: true, render: (c) => c.fullName },
@@ -189,9 +181,6 @@ function AdminDashboardView() {
       status: 'Live',
       detail: `${formatNumber(healthOps.treatments.activeCount)} active treatments, ${formatNumber(healthOps.withdrawals.activeEggCount)} egg / ${formatNumber(healthOps.withdrawals.activeMeatCount)} meat withdrawals`,
     },
-    { name: 'Procurement', status: 'Awaiting module', detail: 'Scheduled for Phase 3E' },
-    { name: 'Finance & accounting', status: 'Awaiting module', detail: 'Scheduled for Phase 3F' },
-    { name: 'Customers, orders & deliveries', status: 'Awaiting module', detail: 'Scheduled for Phase 3D–3G' },
   ];
 
   return (
@@ -201,7 +190,11 @@ function AdminDashboardView() {
         description={`${formatWeekday(todayIso)}, ${formatDate(todayIso)}`}
         actions={
           <div className="flex flex-wrap items-center gap-md">
-            <StatusDot tone="green" label={`API ${d.systemHealth.status} (${d.systemHealth.database})`} />
+            {apiUnhealthy ? (
+              <p role="alert" className="text-label-sm font-medium text-brick-text">
+                Warning: system health check failed ({d.systemHealth.status}, {d.systemHealth.database})
+              </p>
+            ) : null}
             <Link to="/users" className="text-label-md text-pine underline">
               Manage users
             </Link>
@@ -209,14 +202,39 @@ function AdminDashboardView() {
         }
       />
 
-      <dl className="mb-xl grid grid-cols-2 gap-px overflow-hidden rounded-panel border border-border bg-border sm:grid-cols-3 lg:grid-cols-6">
-        {liveStats.map((s) => (
-          <div key={s.label} className="bg-white p-lg">
-            <dt className="text-label-sm text-ink-muted">{s.label}</dt>
-            <dd className="mt-xs text-numeric-stat text-ink tabular-nums">{s.value}</dd>
-          </div>
-        ))}
-      </dl>
+      <div className="mb-xl flex flex-wrap items-center gap-md">
+        <a
+          href="#pending-approvals"
+          className="inline-flex items-center gap-sm rounded-panel border border-border bg-white px-lg py-md text-body-md text-ink transition-colors hover:border-pine"
+        >
+          <span className="text-label-sm text-ink-muted">Pending approvals</span>
+          <span className="text-numeric-stat text-pine tabular-nums">
+            {formatNumber(d.users.pendingCustomers)}
+          </span>
+        </a>
+        {d.users.lockedOut > 0 ? (
+          <Link
+            to="/users"
+            className="inline-flex items-center gap-sm rounded-panel border border-amber bg-amber-tint px-lg py-md text-body-md text-ink"
+          >
+            <span className="text-label-sm text-ink-muted">Locked accounts</span>
+            <span className="text-numeric-stat text-ink tabular-nums">
+              {formatNumber(d.users.lockedOut)}
+            </span>
+          </Link>
+        ) : null}
+        {d.users.disabled > 0 ? (
+          <Link
+            to="/users"
+            className="inline-flex items-center gap-sm rounded-panel border border-border bg-surface-subtle px-lg py-md text-body-md text-ink"
+          >
+            <span className="text-label-sm text-ink-muted">Disabled accounts</span>
+            <span className="text-numeric-stat text-ink tabular-nums">
+              {formatNumber(d.users.disabled)}
+            </span>
+          </Link>
+        ) : null}
+      </div>
 
       <div className="mb-xl grid grid-cols-1 gap-xl lg:grid-cols-2">
         <Panel title="Accounts by role">
@@ -230,40 +248,32 @@ function AdminDashboardView() {
           </dl>
         </Panel>
 
-        <Panel title="Farm & finance KPIs">
+        <Panel title="Farm KPIs">
           <dl className="grid grid-cols-2 gap-md sm:grid-cols-3">
             <div className="rounded-control border border-border bg-surface-subtle p-md">
               <dt className="text-label-sm text-ink-muted">Active birds</dt>
               <dd className="mt-xs text-numeric-stat text-ink tabular-nums">
                 {formatNumber(farm.flocks.currentBirdPopulation)}
               </dd>
-              <p className="mt-xs text-label-sm text-ink-muted">Live from Flocks</p>
             </div>
             <div className="rounded-control border border-border bg-surface-subtle p-md">
               <dt className="text-label-sm text-ink-muted">Active flocks</dt>
               <dd className="mt-xs text-numeric-stat text-ink tabular-nums">{formatNumber(farm.flocks.active)}</dd>
-              <p className="mt-xs text-label-sm text-ink-muted">Live from Flocks</p>
             </div>
             <div className="rounded-control border border-border bg-surface-subtle p-md">
               <dt className="text-label-sm text-ink-muted">Active houses</dt>
               <dd className="mt-xs text-numeric-stat text-ink tabular-nums">{formatNumber(farm.houses.active)}</dd>
-              <p className="mt-xs text-label-sm text-ink-muted">Live from Houses</p>
+            </div>
+            <div className="rounded-control border border-border bg-surface-subtle p-md">
+              <dt className="text-label-sm text-ink-muted">Available capacity</dt>
+              <dd className="mt-xs text-numeric-stat text-ink tabular-nums">
+                {formatNumber(farm.houses.availableCapacity)}
+              </dd>
             </div>
             <div className="rounded-control border border-border bg-surface-subtle p-md">
               <dt className="text-label-sm text-ink-muted">Eggs today</dt>
               <dd className="mt-xs text-numeric-stat text-ink tabular-nums">{formatNumber(eggs.today.totalEggs)}</dd>
-              <p className="mt-xs text-label-sm text-ink-muted">Live from Eggs</p>
             </div>
-            {[
-              ['Sales (KES)', 'Awaiting Orders'],
-              ['Expenses (KES)', 'Awaiting Finance'],
-            ].map(([label, note]) => (
-              <div key={label} className="rounded-control border border-border bg-surface-subtle p-md">
-                <dt className="text-label-sm text-ink-muted">{label}</dt>
-                <dd className="mt-xs text-numeric-stat text-ink-subtle tabular-nums">—</dd>
-                <p className="mt-xs text-label-sm text-ink-muted">{note}</p>
-              </div>
-            ))}
           </dl>
         </Panel>
       </div>
@@ -277,12 +287,14 @@ function AdminDashboardView() {
           days={days}
           onDaysChange={setDays}
           canManage
+          hideSummaryStrip
         />
       </div>
 
-      <Panel
-        className="mb-xl"
-        title="Pending customer approvals"
+      <div id="pending-approvals">
+        <Panel
+          className="mb-xl"
+          title="Pending customer approvals"
         action={
           <Link to="/users" className="text-label-md text-pine underline">
             Open user directory
@@ -298,6 +310,7 @@ function AdminDashboardView() {
           empty={<EmptyState title="No customers waiting for approval" description="New customer registrations will appear here." />}
         />
       </Panel>
+      </div>
 
       <div className="mb-xl">
         <AuditLogPanel />

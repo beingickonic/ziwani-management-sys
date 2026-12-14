@@ -108,12 +108,27 @@ export type CreateStaffInput = z.infer<typeof createStaffSchema>;
 
 export const updateUserSchema = z
   .object({
+    fullName: z.string().trim().min(2, 'Enter a full name').max(100).optional(),
+    phone: z
+      .union([phoneSchema, z.literal('')])
+      .nullable()
+      .optional()
+      .transform((v) => (v === '' ? null : v)),
     role: z.enum(ROLES).optional(),
     status: z.enum(['ACTIVE', 'DISABLED']).optional(),
+    unlock: z.boolean().optional(),
   })
-  .refine((v) => v.role !== undefined || v.status !== undefined, {
-    message: 'Provide a role or status to update.',
-  });
+  .refine(
+    (v) =>
+      v.fullName !== undefined ||
+      v.phone !== undefined ||
+      v.role !== undefined ||
+      v.status !== undefined ||
+      v.unlock === true,
+    {
+      message: 'Provide at least one field to update.',
+    },
+  );
 export type UpdateUserInput = z.infer<typeof updateUserSchema>;
 
 export const userListQuerySchema = z.object({

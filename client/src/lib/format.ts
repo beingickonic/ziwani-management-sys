@@ -1,16 +1,16 @@
-/** Dates are YYYY-MM-DD strings from the API. Display as DD/MM/YYYY. */
+/** Dates are YYYY-MM-DD (or ISO) strings from the API. Display as DD/MM/YYYY. */
 export function formatDate(iso: string): string {
-  const [y, m, d] = iso.split('-');
+  const [y, m, d] = iso.slice(0, 10).split('-');
   return `${d}/${m}/${y}`;
 }
 
 export function formatShortDate(iso: string): string {
-  const [, m, d] = iso.split('-');
+  const [, m, d] = iso.slice(0, 10).split('-');
   return `${d}/${m}`;
 }
 
 export function formatWeekday(iso: string): string {
-  const [y, m, d] = iso.split('-').map(Number) as [number, number, number];
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number) as [number, number, number];
   return new Intl.DateTimeFormat('en-KE', { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d)));
 }
 

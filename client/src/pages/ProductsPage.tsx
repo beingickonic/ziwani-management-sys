@@ -175,7 +175,6 @@ export function ProductsPage() {
   return (
     <div className="flex flex-col gap-lg">
       <PageHeader
-        title="Products"
         description="Manage farm products, pricing and available stock."
         actions={
           <>

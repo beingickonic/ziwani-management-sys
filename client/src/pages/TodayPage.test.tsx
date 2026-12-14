@@ -564,8 +564,19 @@ describe('TodayPage', () => {
     vi.spyOn(auditService, 'list').mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 10 });
 
     renderPage();
-    expect(await screen.findByText('Awaiting Orders')).toBeInTheDocument();
+    expect(await screen.findByText('Farm KPIs')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Admin dashboard' })).toBeInTheDocument();
+    expect(screen.queryByText('Awaiting Orders')).not.toBeInTheDocument();
+    expect(screen.queryByText('Awaiting Finance')).not.toBeInTheDocument();
+    expect(screen.queryByText(/API ok/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Live from /i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Total users')).not.toBeInTheDocument();
+    expect(screen.queryByText('Unread notifications')).not.toBeInTheDocument();
+    expect(screen.queryByText('Disabled accounts')).not.toBeInTheDocument();
+    expect(screen.queryByText('Locked accounts')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Pending approvals/i })).toHaveAttribute('href', '#pending-approvals');
+    expect(screen.getByText('Available capacity')).toBeInTheDocument();
+    expect(screen.getAllByText('Active birds')).toHaveLength(1);
     expect(screen.getAllByText('900').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('450').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('House LAY-01 approaching capacity')).toBeInTheDocument();
@@ -575,6 +586,33 @@ describe('TodayPage', () => {
     expect(screen.getByText('Actual medication administrations')).toBeInTheDocument();
     expect(screen.getByText('Withdrawal compliance (Egg & Meat)')).toBeInTheDocument();
     expect(screen.queryByText(/Demonstration data\./)).not.toBeInTheDocument();
+  });
+
+  it('shows locked/disabled account warnings and API health warning on ADMIN Today page when non-zero or unhealthy', async () => {
+    useAuthMock.mockReturnValue({ user: { id: 1, role: 'ADMIN', fullName: 'Admin', email: 'a@b.co', phone: null, status: 'ACTIVE' } });
+    vi.spyOn(dashboardService, 'admin').mockResolvedValue({
+      generatedAt: '2026-12-12T10:00:00.000Z',
+      systemHealth: { status: 'degraded', database: 'disconnected' } as unknown as { status: 'ok'; database: 'connected' },
+      users: {
+        total: 5,
+        active: 3,
+        pendingCustomers: 0,
+        disabled: 1,
+        lockedOut: 2,
+        byRole: { ADMIN: 1, MANAGER: 1, WORKER: 2, DISPATCHER: 0, DRIVER: 0, CUSTOMER: 1 },
+      },
+      pendingCustomers: [],
+      recentActivity: [],
+      unreadNotifications: 0,
+      pendingModules: { houses: null, flocks: null, eggs: null, feed: null, health: null, finance: null, orders: null, deliveries: null },
+    });
+    vi.spyOn(dashboardService, 'farmOverview').mockResolvedValue(sampleFarmOverview);
+    vi.spyOn(auditService, 'list').mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 10 });
+
+    renderPage();
+    expect(await screen.findByText('Locked accounts')).toBeInTheDocument();
+    expect(screen.getByText('Disabled accounts')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(/system health check failed/i);
   });
 
   it('renders live operational overview with period selector and all five health-operation summaries for MANAGER', async () => {

@@ -121,6 +121,14 @@ export async function updateUser(
   const changes: string[] = [];
   let revoke = false;
 
+  if (input.fullName !== undefined && input.fullName !== user.fullName) {
+    data.fullName = input.fullName;
+    changes.push('fullName');
+  }
+  if (input.phone !== undefined && input.phone !== user.phone) {
+    data.phone = input.phone;
+    changes.push('phone');
+  }
   if (input.role && input.role !== user.role) {
     data.role = input.role;
     changes.push(`role:${user.role}->${input.role}`);
@@ -134,6 +142,11 @@ export async function updateUser(
       data.failedLogins = 0;
       data.lockedUntil = null;
     }
+  }
+  if (input.unlock && (user.failedLogins > 0 || user.lockedUntil !== null)) {
+    data.failedLogins = 0;
+    data.lockedUntil = null;
+    changes.push('unlocked');
   }
   if (revoke) data.tokenVersion = { increment: 1 };
 

@@ -81,15 +81,20 @@ export function FlocksPage() {
   const summaryQuery = useQuery({
     queryKey: ['flocks-summary'],
     queryFn: async () => {
-      const [all, active] = await Promise.all([
-        flocksService.list({ page: 1, pageSize: 1 }),
-        flocksService.list({ status: 'ACTIVE', page: 1, pageSize: 100 }),
-      ]);
-      const activeBirds = active.items.reduce((sum, f) => sum + f.currentPopulation, 0);
+      const firstPage = await flocksService.list({ page: 1, pageSize: 100 });
+      const allItems = [...firstPage.items];
+      const totalPagesNeeded = Math.ceil(firstPage.total / 100);
+      for (let p = 2; p <= totalPagesNeeded; p += 1) {
+        const nextPage = await flocksService.list({ page: p, pageSize: 100 });
+        allItems.push(...nextPage.items);
+      }
+      const activeItems = allItems.filter((f) => f.status === 'ACTIVE');
+      const birdsPlacedToDate = allItems.reduce((sum, f) => sum + f.initialPopulation, 0);
+      const activeBirds = activeItems.reduce((sum, f) => sum + f.currentPopulation, 0);
       return {
-        total: all.total,
-        active: active.total,
-        closed: Math.max(0, all.total - active.total),
+        birdsPlacedToDate,
+        active: activeItems.length,
+        closed: Math.max(0, firstPage.total - activeItems.length),
         activeBirds,
       };
     },
@@ -121,7 +126,12 @@ export function FlocksPage() {
     },
     { key: 'name', header: 'Name', render: (f) => f.name },
     { key: 'type', header: 'Type', render: (f) => POULTRY_TYPE_LABEL[f.poultryType] },
-    { key: 'breed', header: 'Breed', render: (f) => f.breed ?? '-' },
+    {
+      key: 'breed',
+      header: 'Breed',
+      hideBelowLg: true,
+      render: (f) => (f.breed ? f.breed : <span className="text-ink-muted">Not recorded</span>),
+    },
     {
       key: 'purpose',
       header: 'Purpose',
@@ -172,7 +182,6 @@ export function FlocksPage() {
   return (
     <>
       <PageHeader
-        title="Flocks"
         description="Register poultry flocks, track house placements, and review lifecycle history."
         actions={
           <>
@@ -198,7 +207,7 @@ export function FlocksPage() {
 
       <dl className="mb-xl grid grid-cols-2 gap-px overflow-hidden rounded-panel border border-border bg-border sm:grid-cols-4">
         {[
-          ['Total flocks', summaryQuery.data?.total],
+          ['Birds placed to date', summaryQuery.data?.birdsPlacedToDate],
           ['Active flocks', summaryQuery.data?.active],
           ['Active birds', summaryQuery.data?.activeBirds],
           ['Closed / archived', summaryQuery.data?.closed],
@@ -302,7 +311,7 @@ export function FlocksPage() {
               }
             />
             {listQuery.data && listQuery.data.total > listQuery.data.pageSize ? (
-              <div className="flex items-center justify-between border-t border-border px-lg py-md text-body-md text-ink-muted">
+              <div className="flex flex-wrap items-center justify-between gap-sm border-t border-border px-lg py-md text-body-md text-ink-muted">
                 <span className="tabular-nums">{`Page ${page} of ${totalPages} (${listQuery.data.total} flocks)`}</span>
                 <div className="flex gap-sm">
                   <Button variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>

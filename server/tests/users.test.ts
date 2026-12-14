@@ -185,4 +185,56 @@ describe('password reset and session revocation', () => {
       .send({ newPassword: 'short' });
     expect(res.status).toBe(400);
   });
+
+  it('edits user fullName, phone, and role and writes an audit log entry', async () => {
+    const admin = await makeUser({ role: 'ADMIN' });
+    const worker = await makeUser({ role: 'WORKER' });
+    const s = await signIn(admin.email);
+
+    const res = await request(app)
+      .patch(`/api/users/${worker.user.id}`)
+      .set('Cookie', s.cookie)
+      .set('X-CSRF-Token', s.csrf)
+      .send({ fullName: 'Updated Worker Name', phone: '+254712345678', role: 'DISPATCHER' });
+    expect(res.status).toBe(200);
+    expect(res.body.user.fullName).toBe('Updated Worker Name');
+    expect(res.body.user.phone).toBe('+254712345678');
+    expect(res.body.user.role).toBe('DISPATCHER');
+
+    const auditRow = await prisma.auditLog.findFirst({
+      where: { entity: 'User', entityId: String(worker.user.id), action: 'USER_UPDATED' },
+      orderBy: { id: 'desc' },
+    });
+    expect(auditRow?.detail).toContain('fullName');
+    expect(auditRow?.detail).toContain('phone');
+    expect(auditRow?.detail).toContain('role:WORKER->DISPATCHER');
+  });
+
+  it('unlocks a locked active user and writes an audit log entry', async () => {
+    const admin = await makeUser({ role: 'ADMIN' });
+    const worker = await makeUser({ role: 'WORKER' });
+    const s = await signIn(admin.email);
+
+    await prisma.user.update({
+      where: { id: worker.user.id },
+      data: { failedLogins: 5, lockedUntil: new Date(Date.now() + 600_000) },
+    });
+    expect((await request(app).post('/api/auth/login').send({ email: worker.email, password: PASSWORD })).status).toBe(423);
+
+    const res = await request(app)
+      .patch(`/api/users/${worker.user.id}`)
+      .set('Cookie', s.cookie)
+      .set('X-CSRF-Token', s.csrf)
+      .send({ unlock: true });
+    expect(res.status).toBe(200);
+    expect(res.body.user.failedLogins).toBe(0);
+    expect(res.body.user.lockedUntil).toBeNull();
+
+    const auditRow = await prisma.auditLog.findFirst({
+      where: { entity: 'User', entityId: String(worker.user.id), action: 'USER_UPDATED' },
+      orderBy: { id: 'desc' },
+    });
+    expect(auditRow?.detail).toContain('unlocked');
+    expect((await request(app).post('/api/auth/login').send({ email: worker.email, password: PASSWORD })).status).toBe(200);
+  });
 });

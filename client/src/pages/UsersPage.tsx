@@ -84,7 +84,7 @@ export function UsersPage() {
       header: 'Decision',
       align: 'right',
       render: (c) => (
-        <span className="inline-flex gap-sm">
+        <span className="inline-flex flex-wrap justify-end gap-sm">
           <Button disabled={review.isPending} onClick={() => review.mutate({ id: c.id, approve: true })}>
             Approve
           </Button>
@@ -127,7 +127,6 @@ export function UsersPage() {
   return (
     <>
       <PageHeader
-        title="Users and approvals"
         description="Approve customer registrations, create staff accounts, and manage roles and access."
         actions={
           <Button onClick={() => setCreateOpen(true)}>
@@ -202,7 +201,7 @@ export function UsersPage() {
               empty={<EmptyState title="No matching users" description="Adjust your search or filters." />}
             />
             {directory.data && directory.data.total > directory.data.pageSize ? (
-              <div className="flex items-center justify-between border-t border-border px-lg py-md text-body-md text-ink-muted">
+              <div className="flex flex-wrap items-center justify-between gap-sm border-t border-border px-lg py-md text-body-md text-ink-muted">
                 <span className="tabular-nums">{`Page ${page} of ${totalPages} (${directory.data.total} users)`}</span>
                 <div className="flex gap-sm">
                   <Button variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>

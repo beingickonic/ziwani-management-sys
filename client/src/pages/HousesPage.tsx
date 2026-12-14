@@ -119,7 +119,6 @@ export function HousesPage() {
   return (
     <>
       <PageHeader
-        title="Houses"
         description="Register poultry houses, track capacity, and monitor occupancy."
         actions={
           <>

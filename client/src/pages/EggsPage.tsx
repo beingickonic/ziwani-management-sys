@@ -176,7 +176,6 @@ export function EggsPage() {
   return (
     <>
       <PageHeader
-        title="Eggs"
         description="Daily egg collection records, grade breakdown, laying performance, and packaging conversions."
         actions={
           <>

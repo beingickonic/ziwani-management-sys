@@ -179,7 +179,6 @@ export function HealthPage() {
   return (
     <>
       <PageHeader
-        title="Poultry health"
         description="Flock health monitoring, observations, mortality linkage, and veterinary consultations."
         actions={
           <div className="flex flex-wrap gap-sm">

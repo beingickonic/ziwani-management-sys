@@ -25,6 +25,7 @@ export function FarmOperationalSection({
   days,
   onDaysChange,
   canManage,
+  hideSummaryStrip = false,
 }: {
   overview: FarmOverview;
   eggSummary?: EggSummary;
@@ -36,6 +37,7 @@ export function FarmOperationalSection({
   days: number;
   onDaysChange: (days: number) => void;
   canManage: boolean;
+  hideSummaryStrip?: boolean;
 }) {
   const healthSummary = healthOperations?.health ?? healthSummaryProp;
   const vaccinationSummary = healthOperations?.vaccinations ?? vaccinationSummaryProp;
@@ -163,14 +165,16 @@ export function FarmOperationalSection({
 
   return (
     <div className="flex flex-col gap-xl">
-      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-panel border border-border bg-border sm:grid-cols-4">
-        {summaryCards.map((c) => (
-          <div key={c.label} className="bg-white p-lg">
-            <dt className="text-label-sm text-ink-muted">{c.label}</dt>
-            <dd className="mt-xs text-numeric-stat text-ink tabular-nums">{c.value}</dd>
-          </div>
-        ))}
-      </dl>
+      {!hideSummaryStrip ? (
+        <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-panel border border-border bg-border sm:grid-cols-4">
+          {summaryCards.map((c) => (
+            <div key={c.label} className="bg-white p-lg">
+              <dt className="text-label-sm text-ink-muted">{c.label}</dt>
+              <dd className="mt-xs text-numeric-stat text-ink tabular-nums">{c.value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
 
       <Panel title="Operational alerts" flush>
         {overview.alerts.length === 0 ? (

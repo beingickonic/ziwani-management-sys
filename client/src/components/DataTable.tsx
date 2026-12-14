@@ -10,6 +10,8 @@ export interface Column<T> {
   primary?: boolean;
   /** Mobile: hide this column in the stacked row. */
   hideOnMobile?: boolean;
+  /** Responsive: hide this column on viewports below 1024px (lg). */
+  hideBelowLg?: boolean;
 }
 
 interface DataTableProps<T> {
@@ -24,7 +26,7 @@ interface DataTableProps<T> {
 export function DataTable<T>({ columns, rows, rowKey, caption, empty }: DataTableProps<T>) {
   if (rows.length === 0 && empty) return <>{empty}</>;
   const primary = columns.find((c) => c.primary);
-  const rest = columns.filter((c) => !c.primary && !c.hideOnMobile);
+  const rest = columns.filter((c) => !c.primary && !c.hideOnMobile && !c.hideBelowLg);
 
   return (
     <>
@@ -37,7 +39,11 @@ export function DataTable<T>({ columns, rows, rowKey, caption, empty }: DataTabl
                 <th
                   key={c.key}
                   scope="col"
-                  className={cn('px-lg py-sm text-table-header text-ink-muted', c.align === 'right' ? 'text-right' : 'text-left')}
+                  className={cn(
+                    'px-lg py-sm text-table-header text-ink-muted',
+                    c.align === 'right' ? 'text-right' : 'text-left',
+                    c.hideBelowLg && 'hidden lg:table-cell',
+                  )}
                 >
                   {c.header}
                 </th>
@@ -50,7 +56,11 @@ export function DataTable<T>({ columns, rows, rowKey, caption, empty }: DataTabl
                 {columns.map((c) => (
                   <td
                     key={c.key}
-                    className={cn('px-lg py-md text-table-cell text-ink tabular-nums', c.align === 'right' ? 'text-right' : 'text-left')}
+                    className={cn(
+                      'px-lg py-md text-table-cell text-ink tabular-nums',
+                      c.align === 'right' ? 'text-right' : 'text-left',
+                      c.hideBelowLg && 'hidden lg:table-cell',
+                    )}
                   >
                     {c.render(row)}
                   </td>

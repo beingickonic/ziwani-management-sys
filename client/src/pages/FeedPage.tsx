@@ -193,7 +193,6 @@ export function FeedPage() {
   return (
     <>
       <PageHeader
-        title="Feed"
         description="Manage feed types, stock balances (kg), flock feed issues, and movement history."
         actions={
           <>

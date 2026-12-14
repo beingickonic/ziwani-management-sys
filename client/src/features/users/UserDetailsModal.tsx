@@ -22,12 +22,16 @@ export function UserDetailsModal({
   const { user: currentAdmin } = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
+  const [fullName, setFullName] = useState(user?.fullName ?? '');
+  const [phone, setPhone] = useState(user?.phone ?? '');
   const [role, setRole] = useState<Role>(user?.role ?? 'WORKER');
   const [status, setStatus] = useState<'ACTIVE' | 'DISABLED'>(user?.status === 'DISABLED' ? 'DISABLED' : 'ACTIVE');
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user) return;
+    setFullName(user.fullName);
+    setPhone(user.phone ?? '');
     setRole(user.role);
     setStatus(user.status === 'DISABLED' ? 'DISABLED' : 'ACTIVE');
     setActionError(null);
@@ -50,10 +54,23 @@ export function UserDetailsModal({
   };
 
   const update = useMutation({
-    mutationFn: (payload: { id: number; role?: Role; status?: 'ACTIVE' | 'DISABLED' }) =>
-      usersService.update(payload.id, { role: payload.role, status: payload.status }),
-    onSuccess: () => {
-      toast.show('User updated');
+    mutationFn: (payload: {
+      id: number;
+      fullName?: string;
+      phone?: string | null;
+      role?: Role;
+      status?: 'ACTIVE' | 'DISABLED';
+      unlock?: boolean;
+    }) =>
+      usersService.update(payload.id, {
+        ...(payload.fullName !== undefined ? { fullName: payload.fullName } : {}),
+        ...(payload.phone !== undefined ? { phone: payload.phone } : {}),
+        ...(payload.role !== undefined ? { role: payload.role } : {}),
+        ...(payload.status !== undefined ? { status: payload.status } : {}),
+        ...(payload.unlock ? { unlock: true } : {}),
+      }),
+    onSuccess: (_data, vars) => {
+      toast.show(vars.unlock ? 'Account unlocked' : 'User updated');
       invalidate();
       onClose();
     },
@@ -104,8 +121,20 @@ export function UserDetailsModal({
 
         {!isPendingOrRejected ? (
           <div className="flex flex-col gap-md border-t border-border pt-lg">
-            <h3 className="text-section-title text-ink">Role and access</h3>
+            <h3 className="text-section-title text-ink">Profile, role and access</h3>
             <div className="grid grid-cols-1 gap-md sm:grid-cols-2">
+              <TextField
+                label="Full name"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+              />
+              <TextField
+                label="Phone"
+                type="tel"
+                value={phone}
+                placeholder="Optional"
+                onChange={(e) => setPhone(e.target.value)}
+              />
               <SelectField
                 label="Role"
                 value={role}
@@ -127,15 +156,37 @@ export function UserDetailsModal({
             {isSelf ? (
               <p className="text-label-sm text-ink-muted">You cannot disable or demote your own administrator account.</p>
             ) : null}
+            {user.lockedUntil && new Date(user.lockedUntil) > new Date() ? (
+              <div className="flex flex-wrap items-center justify-between gap-sm rounded-control border border-amber bg-amber-tint px-md py-sm">
+                <p className="text-body-sm text-ink">
+                  This account is temporarily locked after repeated failed sign-in attempts.
+                </p>
+                <Button
+                  variant="secondary"
+                  disabled={update.isPending}
+                  onClick={() => {
+                    setActionError(null);
+                    update.mutate({ id: user.id, unlock: true });
+                  }}
+                >
+                  Unlock account
+                </Button>
+              </div>
+            ) : null}
             <div>
               <Button
-                disabled={isSelf || update.isPending}
+                disabled={update.isPending}
                 onClick={() => {
                   setActionError(null);
-                  update.mutate({ id: user.id, role, status });
+                  update.mutate({
+                    id: user.id,
+                    fullName: fullName.trim(),
+                    phone: phone.trim() || null,
+                    ...(isSelf ? {} : { role, status }),
+                  });
                 }}
               >
-                {update.isPending ? 'Saving' : 'Save role & status'}
+                {update.isPending ? 'Saving' : 'Save changes'}
               </Button>
             </div>
           </div>
