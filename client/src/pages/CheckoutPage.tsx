@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import { Button, EmptyState, Panel, SelectField, StatusDot, TextField } from '../components';
 import { useAuth } from '../features/auth/AuthContext';
 import { getCustomerOrderStatusDisplay } from '../features/catalogue/orderStatusLabels';
+import { MpesaPaymentInstructions } from '../features/catalogue/MpesaPaymentInstructions';
 import { ApiError } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { siteConfig } from '../lib/siteConfig';
@@ -94,12 +95,7 @@ export function CheckoutPage() {
               </p>
             ) : null}
 
-            <div className="rounded-control border border-amber bg-amber-tint p-md text-body-md text-ink">
-              <p className="font-semibold">Manual M-Pesa payment instructions</p>
-              <p className="mt-xs">
-                Pay by M-Pesa to {siteConfig.mpesaPaybillOrTill} ({siteConfig.mpesaAccountName}), then enter the M-Pesa code on your order.
-              </p>
-            </div>
+            <MpesaPaymentInstructions subtext="After paying, enter the M-Pesa code from your confirmation message on your order." />
 
             <div className="flex flex-wrap gap-sm pt-sm">
               <Link

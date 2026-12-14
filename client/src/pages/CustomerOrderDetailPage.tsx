@@ -8,9 +8,9 @@ import {
   getCustomerOrderStatusDisplay,
   getCustomerPaymentStatusDisplay,
 } from '../features/catalogue/orderStatusLabels';
+import { MpesaPaymentInstructions } from '../features/catalogue/MpesaPaymentInstructions';
 import { ApiError } from '../lib/api';
 import { formatDate, formatDateTime } from '../lib/format';
-import { siteConfig } from '../lib/siteConfig';
 import { ordersService } from '../services/orders';
 
 const TIMELINE_STEPS: { key: string; label: string }[] = [
@@ -316,9 +316,7 @@ export function CustomerOrderDetailPage() {
           {showReportPayment ? (
             <Panel title="Report payment" className="p-lg">
               <div className="flex flex-col gap-md">
-                <p className="text-body-sm text-ink-muted">
-                  Pay by M-Pesa to {siteConfig.mpesaPaybillOrTill} ({siteConfig.mpesaAccountName}), then enter your 10-character M-Pesa code below.
-                </p>
+                <MpesaPaymentInstructions />
 
                 <form noValidate onSubmit={handleReportSubmit} className="flex flex-col gap-md">
                   <TextField

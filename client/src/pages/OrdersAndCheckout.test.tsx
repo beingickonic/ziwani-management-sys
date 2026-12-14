@@ -5,6 +5,7 @@ import type { CartSummary, DeliveryZoneItem, OrderDetail, OrderStatus, OrderSumm
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../components';
+import { siteConfig } from '../lib/siteConfig';
 import { cartService } from '../services/cart';
 import { ordersService } from '../services/orders';
 import { CheckoutPage } from './CheckoutPage';
@@ -151,7 +152,9 @@ describe('Phase 4C.3 Checkout, Orders & Payment Reporting UI', () => {
     expect(screen.getByText('ZWN-20261215-TEST01')).toBeInTheDocument();
     expect(screen.getByText('Requested')).toBeInTheDocument();
     expect(screen.getByText(/^Pay by \d{2}\/\d{2}\/\d{4}/i)).toBeInTheDocument();
-    expect(screen.getByText(/Pay by M-Pesa to/i)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`Send money to ${siteConfig.mpesaNumberDisplay}`, 'i'))).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /copy number/i }));
+    expect(screen.getByText('Copied')).toBeInTheDocument();
   });
 
   it('renders every order status and payment status label including hollow Part paid and Expired helper text', async () => {
