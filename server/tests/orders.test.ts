@@ -646,3 +646,321 @@ describe('Phase 4C.2 Cart, Order Creation & Stock Reservation Backend', () => {
     expect(reconcile.body.mismatches).toHaveLength(0);
   });
 });
+
+describe('Phase 4C.3 Manual M-Pesa Payment Reporting & Cancellation Rules', () => {
+  async function setupOrderFixture() {
+    const admin = await makeUser({ role: 'ADMIN' });
+    const cust1 = await makeUser({ role: 'CUSTOMER' });
+    const cust2 = await makeUser({ role: 'CUSTOMER' });
+    await prisma.user.update({ where: { id: cust1.user.id }, data: { codApproved: true } });
+
+    const a = await signInAgent(admin.email);
+    const c1 = await signInAgent(cust1.email);
+    const c2 = await signInAgent(cust2.email);
+
+    const zone = (await a.post('/api/delivery-zones').send({ name: 'Nanyuki', feeMinor: 10000 })).body.zone;
+    const prod = (
+      await a.post('/api/products').send({
+        sku: 'MPESA-4C3',
+        name: 'Broiler Bird',
+        category: 'POULTRY',
+        saleUnitLabel: 'Bird',
+        baseUnitType: 'BIRDS',
+        baseUnitsPerSaleUnit: 1,
+        unitPriceMinor: 45000,
+        isActive: true,
+        isCustomerVisible: true,
+      })
+    ).body.product;
+
+    await a.post(`/api/products/${prod.id}/allocations`).send({
+      movementType: 'ALLOCATE_IN',
+      quantityUnits: 20,
+      movementDate: '2026-12-15',
+      idempotencyKey: `alloc-${Date.now()}-${Math.random()}`,
+      reason: 'Init',
+    });
+
+    return { a, c1, c2, zone, prod };
+  }
+
+  it('blocks customer cancellation after farm confirmation (CONFIRMED) with 409', async () => {
+    const { c1, zone, prod } = await setupOrderFixture();
+    await c1.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const codOrder = (
+      await c1.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_DELIVERY',
+        paymentMethod: 'CASH',
+        deliveryZoneId: zone.id,
+        deliveryAddress: 'Nanyuki Road',
+        deliveryPhone: '+254700000010',
+        idempotencyKey: 'cod-no-cancel',
+      })
+    ).body.order;
+
+    const res = await c1.post(`/api/orders/mine/${codOrder.id}/cancel`).send({ reason: 'Changed mind' });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe('This order can no longer be cancelled online. Please call the farm.');
+  });
+
+  it('blocks customer cancellation after a payment is reported (PENDING with externalRef) with 409', async () => {
+    const { c1, prod } = await setupOrderFixture();
+    await c1.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c1.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'cancel-block-rep',
+      })
+    ).body.order;
+
+    await c1.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'QWE1239ABC',
+      amountMinor: 45000,
+      idempotencyKey: 'rep-cancel-block',
+    });
+
+    const res = await c1.post(`/api/orders/mine/${ord.id}/cancel`).send({ reason: 'Cancel' });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe('This order can no longer be cancelled online. Please call the farm.');
+  });
+
+  it('allows customer cancellation for an unpaid, unconfirmed order and releases reservation', async () => {
+    const { c1, prod } = await setupOrderFixture();
+    await c1.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 2 });
+    const ord = (
+      await c1.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'allow-cancel-unpaid',
+      })
+    ).body.order;
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: prod.id } })).reservedUnits).toBe(2);
+
+    const res = await c1.post(`/api/orders/mine/${ord.id}/cancel`).send({ reason: 'Ordered by mistake' });
+    expect(res.status).toBe(200);
+    expect(res.body.order.status).toBe('CANCELLED');
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: prod.id } })).reservedUnits).toBe(0);
+  });
+
+  it('rejects duplicate M-Pesa code with generic 409 message without leaking other customers', async () => {
+    const { c1, c2, prod } = await setupOrderFixture();
+    await c1.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord1 = (
+      await c1.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'dup-ord-1',
+      })
+    ).body.order;
+    await c1.post(`/api/orders/mine/${ord1.id}/report-payment`).send({
+      transactionCode: 'DUP1234567',
+      amountMinor: 45000,
+      idempotencyKey: 'dup-rep-1',
+    });
+
+    await c2.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord2 = (
+      await c2.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'dup-ord-2',
+      })
+    ).body.order;
+    const dupRes = await c2.post(`/api/orders/mine/${ord2.id}/report-payment`).send({
+      transactionCode: 'DUP1234567',
+      amountMinor: 45000,
+      idempotencyKey: 'dup-rep-2',
+    });
+    expect(dupRes.status).toBe(409);
+    expect(dupRes.body.error).toBe('This code could not be used. Check it and try again.');
+  });
+
+  it('limits each order to 3 PENDING payment reports and rejects the 4th with 409', async () => {
+    const { c1, prod } = await setupOrderFixture();
+    await c1.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c1.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'limit3-ord',
+      })
+    ).body.order;
+
+    for (const [idx, code] of ['AAA1110001', 'AAA1110002', 'AAA1110003'].entries()) {
+      const r = await c1.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+        transactionCode: code,
+        amountMinor: 45000,
+        idempotencyKey: `lim-key-${idx}`,
+      });
+      expect(r.status).toBe(201);
+    }
+
+    const r4 = await c1.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'AAA1110004',
+      amountMinor: 45000,
+      idempotencyKey: 'lim-key-4',
+    });
+    expect(r4.status).toBe(409);
+  });
+
+  it('stores reported amount as submitted and leaves Order.paymentStatus unchanged', async () => {
+    const { c1, prod } = await setupOrderFixture();
+    await c1.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c1.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'amt-order-1',
+      })
+    ).body.order;
+
+    const res = await c1.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'amt1239xyz',
+      amountMinor: 30000,
+      idempotencyKey: 'amt-report-1',
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.order.paymentStatus).toBe('UNPAID');
+    expect(res.body.order.payments[0].amountMinor).toBe(30000);
+    expect(res.body.order.payments[0].externalRef).toBe('AMT1239XYZ');
+    expect(res.body.order.payments[0].status).toBe('PENDING');
+  });
+
+  it('rejects report-payment on non-MPESA_MANUAL orders with 400', async () => {
+    const { c1, zone, prod } = await setupOrderFixture();
+    await c1.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const codOrder = (
+      await c1.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_DELIVERY',
+        paymentMethod: 'CASH',
+        deliveryZoneId: zone.id,
+        deliveryAddress: 'Nanyuki Road',
+        deliveryPhone: '+254700000010',
+        idempotencyKey: 'non-mpesa-cod',
+      })
+    ).body.order;
+
+    const res = await c1.post(`/api/orders/mine/${codOrder.id}/report-payment`).send({
+      transactionCode: 'QWE1234567',
+      amountMinor: 55000,
+      idempotencyKey: 'non-mpesa-rep',
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it('writes masked audit log entries (last 4 chars only) on both report-payment success and failure', async () => {
+    const { c1, prod } = await setupOrderFixture();
+    await c1.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c1.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'audit-ord',
+      })
+    ).body.order;
+
+    await c1.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'MASK127890',
+      amountMinor: 45000,
+      idempotencyKey: 'audit-ok-1',
+    });
+    const auditOk = await prisma.auditLog.findFirst({
+      where: { entity: 'Order', entityId: String(ord.id), action: 'PAYMENT_REPORTED' },
+      orderBy: { id: 'desc' },
+    });
+    expect(auditOk?.detail).toContain('******7890');
+    expect(auditOk?.detail).not.toContain('MASK127890');
+
+    // Trigger failure via idempotency mismatch
+    await c1.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'FAIL994321',
+      amountMinor: 45000,
+      idempotencyKey: 'audit-ok-1',
+    });
+    const auditFail = await prisma.auditLog.findFirst({
+      where: { entity: 'Order', entityId: String(ord.id), action: 'PAYMENT_REPORT_FAILED' },
+      orderBy: { id: 'desc' },
+    });
+    expect(auditFail?.detail).toContain('******4321');
+    expect(auditFail?.detail).not.toContain('FAIL994321');
+  });
+
+  it('replays report-payment idempotently on same idempotencyKey', async () => {
+    const { c1, prod } = await setupOrderFixture();
+    await c1.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c1.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'idem-rep-ord',
+      })
+    ).body.order;
+
+    const r1 = await c1.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'IDEM123456',
+      amountMinor: 45000,
+      idempotencyKey: 'idem-rep-key',
+    });
+    expect(r1.status).toBe(201);
+
+    const r2 = await c1.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'IDEM123456',
+      amountMinor: 45000,
+      idempotencyKey: 'idem-rep-key',
+    });
+    expect(r2.status).toBe(200);
+    expect(r2.body.deduplicated).toBe(true);
+    expect(r2.body.order.payments).toHaveLength(1);
+  });
+
+  it('returns 404 when a customer attempts to read or report payment on another customer order', async () => {
+    const { c1, c2, prod } = await setupOrderFixture();
+    await c1.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c1.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'idor-ord-1',
+      })
+    ).body.order;
+
+    expect((await c2.get(`/api/orders/mine/${ord.id}`)).status).toBe(404);
+    expect(
+      (
+        await c2.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+          transactionCode: 'IDOR123456',
+          amountMinor: 45000,
+          idempotencyKey: 'idor-rep-1',
+        })
+      ).status,
+    ).toBe(404);
+  });
+
+  it('sets hasReportedPayment to true on OrderSummary after a payment report', async () => {
+    const { c1, prod } = await setupOrderFixture();
+    await c1.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c1.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'summary-rep-ord',
+      })
+    ).body.order;
+
+    const beforeList = await c1.get('/api/orders/mine');
+    expect(beforeList.body.items.find((o: { id: number }) => o.id === ord.id).hasReportedPayment).toBe(false);
+
+    await c1.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'SUMM123456',
+      amountMinor: 45000,
+      idempotencyKey: 'summary-rep-key',
+    });
+
+    const afterList = await c1.get('/api/orders/mine');
+    const item = afterList.body.items.find((o: { id: number }) => o.id === ord.id);
+    expect(item.hasReportedPayment).toBe(true);
+    expect(item.paymentStatus).toBe('UNPAID');
+    expect(item.reservationExpiresAt).toBeTruthy();
+  });
+});

@@ -8,14 +8,17 @@ import { FlocksPage } from '../pages/FlocksPage';
 import { HealthPage } from '../pages/HealthPage';
 import { CustomerCataloguePage } from '../pages/CustomerCataloguePage';
 import { CustomerProductDetailPage } from '../pages/CustomerProductDetailPage';
+import { CartPage } from '../pages/CartPage';
 import {
   CustomerAccountPage,
   CustomerDeliveriesPage,
   CustomerNotificationsPage,
-  CustomerOrdersPage,
   CustomerSupportPage,
   HomePage,
 } from '../pages/HomePage';
+import { CheckoutPage } from '../pages/CheckoutPage';
+import { CustomerOrderDetailPage } from '../pages/CustomerOrderDetailPage';
+import { CustomerOrdersPage } from '../pages/CustomerOrdersPage';
 import { HouseDetailPage } from '../pages/HouseDetailPage';
 import { HousesPage } from '../pages/HousesPage';
 import { LandingPage } from '../pages/LandingPage';
@@ -69,7 +72,10 @@ export function App() {
             <Route path="/home" element={<HomePage />} />
             <Route path="/home/products" element={<CustomerCataloguePage />} />
             <Route path="/home/products/:id" element={<CustomerProductDetailPage />} />
+            <Route path="/home/cart" element={<CartPage />} />
+            <Route path="/home/checkout" element={<CheckoutPage />} />
             <Route path="/home/orders" element={<CustomerOrdersPage />} />
+            <Route path="/home/orders/:id" element={<CustomerOrderDetailPage />} />
             <Route path="/home/deliveries" element={<CustomerDeliveriesPage />} />
             <Route path="/home/notifications" element={<CustomerNotificationsPage />} />
             <Route path="/home/account" element={<CustomerAccountPage />} />

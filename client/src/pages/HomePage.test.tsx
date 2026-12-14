@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../components';
 import { authService } from '../services/auth';
 import { notificationsService } from '../services/notifications';
+import { ordersService } from '../services/orders';
 import {
   CustomerAccountPage,
   CustomerDeliveriesPage,
@@ -45,45 +46,54 @@ beforeEach(() => {
 });
 
 describe('Customer Portal (Phase 4A)', () => {
-  it('renders personalized HomePage with live profile, unread count, notifications, and honest awaiting-module states', async () => {
+  it('renders personalized HomePage with Shop products CTA, active orders, attention banner, and farm contact', async () => {
     useAuthMock.mockReturnValue({ user: sampleCustomer, setAuthUser: vi.fn() });
-    vi.spyOn(notificationsService, 'list').mockResolvedValue({
-      unreadCount: 1,
+    vi.spyOn(ordersService, 'listMine').mockResolvedValue({
       items: [
         {
-          id: 1,
-          userId: 12,
-          type: 'ACCOUNT_APPROVED',
-          title: 'Account approved',
-          body: 'Welcome to Ziwani Poultry Farm.',
-          readAt: null,
-          createdAt: '2026-12-12T08:00:00.000Z',
+          id: 5,
+          orderNumber: 'ZWN-20261215-ABC123',
+          customerId: 12,
+          customerName: 'Derrick Muriithi',
+          status: 'PENDING_PAYMENT',
+          paymentStatus: 'UNPAID',
+          hasReportedPayment: false,
+          fulfilmentMethod: 'FARM_COLLECTION',
+          paymentMethod: 'MPESA_MANUAL',
+          subtotalMinor: 45000,
+          deliveryFeeMinor: 0,
+          totalMinor: 45000,
+          reservationExpiresAt: '2026-12-16T12:00:00.000Z',
+          createdAt: '2026-12-15T00:00:00.000Z',
         },
       ],
+      total: 1,
+      page: 1,
+      pageSize: 10,
     });
 
     renderWithProviders(<HomePage />);
     expect(screen.getByRole('heading', { name: 'Welcome, Derrick Muriithi' })).toBeInTheDocument();
-    expect(screen.getByText('Makutano, Meru')).toBeInTheDocument();
-    expect(await screen.findByText('Account approved')).toBeInTheDocument();
-    expect(screen.getByText('1')).toBeInTheDocument();
-    expect(screen.getByText('Awaiting module')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /shop products/i })).toHaveAttribute('href', '/home/products');
+    expect(await screen.findByText('ZWN-20261215-ABC123')).toBeInTheDocument();
+    expect(screen.getByText(/Needs your attention/i)).toBeInTheDocument();
+    expect(screen.getByText('KSh 450')).toBeInTheDocument();
+    expect(screen.queryByText(/loyalty|rewards|points/i)).not.toBeInTheDocument();
   });
 
-  it('shows notification error and retry instead of misleading zero count, then renders empty state after retry', async () => {
+  it('shows order error and retry on HomePage, then renders empty state after retry', async () => {
     useAuthMock.mockReturnValue({ user: sampleCustomer, setAuthUser: vi.fn() });
     const spy = vi
-      .spyOn(notificationsService, 'list')
+      .spyOn(ordersService, 'listMine')
       .mockRejectedValueOnce(new Error('Network error'))
-      .mockResolvedValueOnce({ unreadCount: 0, items: [] });
+      .mockResolvedValueOnce({ items: [], total: 0, page: 1, pageSize: 10 });
 
     renderWithProviders(<HomePage />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load notifications.');
-    expect(screen.getByText('Unavailable')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your orders.');
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('No notifications yet')).toBeInTheDocument();
+    expect(await screen.findByText('No active orders')).toBeInTheDocument();
     expect(spy).toHaveBeenCalledTimes(2);
   });
 

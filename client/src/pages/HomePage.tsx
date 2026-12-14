@@ -1,22 +1,23 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  updateProfileSchema,
-  type ChangePasswordInput,
-  type UpdateProfileInput,
-} from '@ziwani/shared';
-import { Bell, HelpCircle, Package, ShoppingCart, Truck, User } from 'lucide-react';
+import { formatKsh, updateProfileSchema, type ChangePasswordInput, type UpdateProfileInput } from '@ziwani/shared';
+import { AlertCircle, Mail, Phone, ShoppingBag } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link } from 'react-router-dom';
 import { z } from 'zod';
 import { Button, EmptyState, PageHeader, Panel, StatusDot, TextField, useToast } from '../components';
 import { useAuth } from '../features/auth/AuthContext';
+import {
+  getCustomerOrderStatusDisplay,
+  getCustomerPaymentStatusDisplay,
+} from '../features/catalogue/orderStatusLabels';
 import { ApiError } from '../lib/api';
-import { formatDate, formatNumber } from '../lib/format';
+import { formatDate } from '../lib/format';
 import { siteConfig } from '../lib/siteConfig';
 import { authService } from '../services/auth';
 import { notificationsService } from '../services/notifications';
+import { ordersService } from '../services/orders';
 
 const STATUS_TONE: Record<string, 'green' | 'amber' | 'brick' | 'grey'> = {
   ACTIVE: 'green',
@@ -40,184 +41,144 @@ type ChangePasswordFormValues = z.infer<typeof changePasswordFormSchema>;
 
 export function HomePage() {
   const { user } = useAuth();
-  const notifQuery = useQuery({
-    queryKey: ['notifications'],
-    queryFn: notificationsService.list,
+  const ordersQuery = useQuery({
+    queryKey: ['customer-orders', 'home'],
+    queryFn: () => ordersService.listMine({ page: 1, pageSize: 10 }),
   });
 
   if (!user) return null;
 
-  const memberSince = user.createdAt ? formatDate(user.createdAt.slice(0, 10)) : '-';
-
-  const quickLinks = [
-    {
-      to: '/home/notifications',
-      title: 'Notifications',
-      description: 'Account alerts and updates from Ziwani.',
-      icon: Bell,
-    },
-    {
-      to: '/home/account',
-      title: 'My Account',
-      description: 'Review contact details and update your password.',
-      icon: User,
-    },
-    {
-      to: '/home/products',
-      title: 'Products',
-      description: 'Browse available farm products, pack sizes, and current pricing.',
-      icon: Package,
-    },
-    {
-      to: '/home/orders',
-      title: 'My Orders',
-      description: 'Order placement & history (awaiting module release).',
-      icon: ShoppingCart,
-    },
-    {
-      to: '/home/deliveries',
-      title: 'Deliveries',
-      description: 'Dispatch & delivery updates (awaiting module release).',
-      icon: Truck,
-    },
-    {
-      to: '/home/support',
-      title: 'Help & Support',
-      description: 'Farm office details and account assistance.',
-      icon: HelpCircle,
-    },
-  ];
+  const terminalStatuses = new Set(['COMPLETED', 'CANCELLED', 'EXPIRED', 'REFUNDED']);
+  const activeOrders = (ordersQuery.data?.items ?? [])
+    .filter((o) => !terminalStatuses.has(o.status))
+    .slice(0, 3);
+  const needsPaymentCode = (ordersQuery.data?.items ?? []).filter(
+    (o) =>
+      o.status === 'PENDING_PAYMENT' &&
+      o.paymentMethod === 'MPESA_MANUAL' &&
+      o.paymentStatus === 'UNPAID' &&
+      !o.hasReportedPayment,
+  );
 
   return (
-    <>
-      <PageHeader
-        title={`Welcome, ${user.fullName}`}
-        description={`${siteConfig.farmName} customer portal · ${siteConfig.location}`}
-        actions={
-          <StatusDot
-            tone={STATUS_TONE[user.status] ?? 'grey'}
-            label={`Account ${user.status.charAt(0) + user.status.slice(1).toLowerCase()}`}
-          />
-        }
-      />
-
-      <dl className="mb-xl grid grid-cols-1 gap-px overflow-hidden rounded-panel border border-border bg-border sm:grid-cols-3">
-        <div className="bg-white p-lg">
-          <dt className="text-label-sm text-ink-muted">Account status</dt>
-          <dd className="mt-xs">
-            <StatusDot
-              tone={STATUS_TONE[user.status] ?? 'grey'}
-              label={user.status.charAt(0) + user.status.slice(1).toLowerCase()}
-            />
-          </dd>
-          <p className="mt-xs text-label-sm text-ink-muted">Member since {memberSince}</p>
-        </div>
-
-        <div className="bg-white p-lg">
-          <dt className="text-label-sm text-ink-muted">Unread notifications</dt>
-          <dd className="mt-xs text-numeric-stat tabular-nums text-ink">
-            {notifQuery.isLoading ? '…' : notifQuery.isError ? 'Unavailable' : formatNumber(notifQuery.data?.unreadCount ?? 0)}
-          </dd>
-          <p className="mt-xs text-label-sm text-ink-muted">
-            <Link to="/home/notifications" className="text-pine underline">
-              Open inbox
-            </Link>
+    <div className="flex flex-col gap-lg">
+      <div className="flex flex-wrap items-end justify-between gap-md border-b border-border pb-md">
+        <div>
+          <h1 className="text-page-title font-bold text-pine">Welcome, {user.fullName}</h1>
+          <p className="mt-xs text-body-md text-ink-muted">
+            {siteConfig.farmName} · {siteConfig.location}
           </p>
         </div>
-
-        <div className="bg-white p-lg">
-          <dt className="text-label-sm text-ink-muted">Orders & deliveries</dt>
-          <dd className="mt-xs text-body-medium text-ink">Awaiting module</dd>
-          <p className="mt-xs text-label-sm text-ink-muted">Online ordering is not enabled yet</p>
-        </div>
-      </dl>
-
-      <div className="mb-xl grid grid-cols-1 gap-xl lg:grid-cols-2">
-        <Panel
-          title="Profile summary"
-          action={
-            <Link to="/home/account" className="text-label-md text-pine underline">
-              Edit profile
-            </Link>
-          }
+        <Link
+          to="/home/products"
+          className="inline-flex min-h-[44px] items-center gap-xs rounded-control bg-pine px-4 py-2 text-label-md font-semibold text-white transition-colors hover:bg-pine-hover"
         >
-          <dl className="grid grid-cols-1 gap-md sm:grid-cols-2">
-            <div>
-              <dt className="text-label-sm text-ink-muted">Full name</dt>
-              <dd className="mt-xs text-body-medium text-ink">{user.fullName}</dd>
-            </div>
-            <div>
-              <dt className="text-label-sm text-ink-muted">Email</dt>
-              <dd className="mt-xs text-body-medium text-ink">{user.email}</dd>
-            </div>
-            <div>
-              <dt className="text-label-sm text-ink-muted">Phone</dt>
-              <dd className="mt-xs text-body-medium text-ink">{user.phone ?? 'Not provided'}</dd>
-            </div>
-            <div>
-              <dt className="text-label-sm text-ink-muted">Delivery address</dt>
-              <dd className="mt-xs text-body-medium text-ink">{user.address ?? 'Not provided'}</dd>
-            </div>
-          </dl>
-        </Panel>
-
-        <Panel
-          title="Recent notifications"
-          action={
-            <Link to="/home/notifications" className="text-label-md text-pine underline">
-              View all
-            </Link>
-          }
-        >
-          {notifQuery.isLoading ? (
-            <p className="py-md text-body-md text-ink-muted" role="status">
-              Loading notifications
-            </p>
-          ) : notifQuery.isError ? (
-            <div className="flex flex-col items-start gap-sm py-sm">
-              <p role="alert" className="text-body-md text-brick-text">
-                {notifQuery.error instanceof ApiError ? notifQuery.error.message : 'Could not load notifications.'}
-              </p>
-              <Button variant="secondary" onClick={() => void notifQuery.refetch()}>
-                Try again
-              </Button>
-            </div>
-          ) : !notifQuery.data || notifQuery.data.items.length === 0 ? (
-            <EmptyState title="No notifications yet" description="Account updates and farm notices will appear here." />
-          ) : (
-            <ul className="divide-y divide-border">
-              {notifQuery.data.items.slice(0, 4).map((n) => (
-                <li key={n.id} className="py-sm">
-                  <div className="flex items-center justify-between gap-sm">
-                    <p className="text-body-medium text-ink">{n.title}</p>
-                    {n.readAt === null && <StatusDot tone="amber" label="Unread" />}
-                  </div>
-                  <p className="mt-xs text-label-sm text-ink-muted">{n.body}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
+          <ShoppingBag className="h-4 w-4" aria-hidden="true" />
+          Shop products
+        </Link>
       </div>
 
-      <Panel title="Quick access">
-        <div className="grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-3">
-          {quickLinks.map(({ to, title, description, icon: Icon }) => (
-            <Link
-              key={to}
-              to={to}
-              className="flex items-start gap-md rounded-control border border-border bg-surface-subtle p-md transition-colors duration-state-change hover:border-pine hover:bg-white"
-            >
-              <Icon size={20} className="mt-xs shrink-0 text-pine" aria-hidden="true" />
-              <div>
-                <p className="text-body-medium text-ink">{title}</p>
-                <p className="mt-xs text-label-sm text-ink-muted">{description}</p>
-              </div>
-            </Link>
-          ))}
+      {needsPaymentCode.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-sm rounded-panel border border-amber bg-amber-tint p-md">
+          <div className="flex items-center gap-sm text-body-md text-ink">
+            <AlertCircle className="h-5 w-5 shrink-0 text-grain-amber" aria-hidden="true" />
+            <span>
+              Needs your attention: {needsPaymentCode.length}{' '}
+              {needsPaymentCode.length === 1 ? 'order is' : 'orders are'} waiting for an M-Pesa payment code.
+            </span>
+          </div>
+          <Link
+            to={`/home/orders/${needsPaymentCode[0]!.id}`}
+            className="text-label-md font-semibold text-pine underline"
+          >
+            Enter payment code
+          </Link>
+        </div>
+      ) : null}
+
+      <Panel
+        title="Active orders"
+        action={
+          <Link to="/home/orders" className="text-label-md text-pine underline">
+            View all orders
+          </Link>
+        }
+        flush
+      >
+        {ordersQuery.isLoading ? (
+          <p className="p-lg text-body-md text-ink-muted" role="status">
+            Loading your orders...
+          </p>
+        ) : ordersQuery.isError ? (
+          <div className="flex flex-col items-start gap-sm p-lg">
+            <p role="alert" className="text-body-md text-brick-text">
+              Could not load your orders.
+            </p>
+            <Button variant="secondary" onClick={() => void ordersQuery.refetch()}>
+              Try again
+            </Button>
+          </div>
+        ) : activeOrders.length === 0 ? (
+          <div className="p-lg">
+            <EmptyState
+              title="No active orders"
+              description="Browse our farm products to place a new order."
+              action={
+                <Link
+                  to="/home/products"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-control bg-pine px-4 py-2 text-label-md font-semibold text-white hover:bg-pine-hover"
+                >
+                  Shop products
+                </Link>
+              }
+            />
+          </div>
+        ) : (
+          <ul className="divide-y divide-border">
+            {activeOrders.map((o) => {
+              const orderDisp = getCustomerOrderStatusDisplay(o.status);
+              const payDisp = getCustomerPaymentStatusDisplay(o.paymentStatus, o.hasReportedPayment);
+              return (
+                <li key={o.id} className="flex flex-col gap-sm p-lg sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <Link to={`/home/orders/${o.id}`} className="text-section-title font-bold text-pine hover:underline">
+                      {o.orderNumber}
+                    </Link>
+                    <p className="text-body-sm text-ink-muted">{formatDate(o.createdAt.slice(0, 10))}</p>
+                    <div className="mt-xs flex flex-wrap items-center gap-md">
+                      <StatusDot tone={orderDisp.tone} hollow={orderDisp.hollow} label={`Order: ${orderDisp.label}`} />
+                      <StatusDot tone={payDisp.tone} hollow={payDisp.hollow} label={`Payment: ${payDisp.label}`} />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-md sm:justify-end">
+                    <span className="text-section-title font-bold tabular-nums text-ink">{formatKsh(o.totalMinor)}</span>
+                    <Link
+                      to={`/home/orders/${o.id}`}
+                      className="inline-flex min-h-[44px] items-center justify-center rounded-control border border-border bg-white px-4 py-2 text-label-md font-semibold text-ink hover:bg-surface-subtle"
+                    >
+                      View
+                    </Link>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Panel>
+
+      <Panel title="Questions or support?" className="p-lg">
+        <div className="flex flex-wrap gap-lg text-body-md text-ink">
+          <span className="inline-flex items-center gap-xs">
+            <Phone className="h-4 w-4 text-pine" aria-hidden="true" />
+            <span>{siteConfig.phone}</span>
+          </span>
+          <span className="inline-flex items-center gap-xs">
+            <Mail className="h-4 w-4 text-pine" aria-hidden="true" />
+            <span>{siteConfig.email}</span>
+          </span>
         </div>
       </Panel>
-    </>
+    </div>
   );
 }
 

@@ -3,6 +3,7 @@ import {
   createDeliveryZoneSchema,
   createOrderSchema,
   orderListQuerySchema,
+  reportMpesaPaymentSchema,
   updateDeliveryZoneSchema,
   updateOrderStatusSchema,
 } from '@ziwani/shared';
@@ -20,6 +21,7 @@ import {
   listCustomerOrders,
   listDeliveryZones,
   listInternalOrders,
+  reportCustomerMpesaPayment,
   transitionOrderStatus,
   updateDeliveryZone,
 } from '../services/order.service';
@@ -102,6 +104,17 @@ ordersRouter.post(
     const id = idParam.parse(req.params.id);
     const input = cancelOrderSchema.parse(req.body);
     res.json({ order: await cancelCustomerOrder(id, req.auth!.user.id, input, req.ip) });
+  }),
+);
+
+ordersRouter.post(
+  '/mine/:id/report-payment',
+  requireRole('CUSTOMER'),
+  asyncHandler(async (req, res) => {
+    const id = idParam.parse(req.params.id);
+    const input = reportMpesaPaymentSchema.parse(req.body);
+    const result = await reportCustomerMpesaPayment(id, req.auth!.user.id, input, req.ip);
+    res.status(result.deduplicated ? 200 : 201).json(result);
   }),
 );
 

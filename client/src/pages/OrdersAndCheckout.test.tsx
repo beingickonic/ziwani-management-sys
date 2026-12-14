@@ -1,0 +1,267 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { CartSummary, DeliveryZoneItem, OrderDetail, OrderStatus, OrderSummary, PaymentStatus } from '@ziwani/shared';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ToastProvider } from '../components';
+import { cartService } from '../services/cart';
+import { ordersService } from '../services/orders';
+import { CheckoutPage } from './CheckoutPage';
+import { CustomerOrderDetailPage } from './CustomerOrderDetailPage';
+import { CustomerOrdersPage } from './CustomerOrdersPage';
+
+const useAuthMock = vi.fn();
+vi.mock('../features/auth/AuthContext', () => ({ useAuth: () => useAuthMock() }));
+
+const sampleZone: DeliveryZoneItem = {
+  id: 1,
+  name: 'Meru Town',
+  description: null,
+  feeMinor: 20000,
+  isActive: true,
+  createdAt: '2026-12-15T00:00:00.000Z',
+  updatedAt: '2026-12-15T00:00:00.000Z',
+};
+
+const sampleCart: CartSummary = {
+  id: 1,
+  items: [
+    {
+      id: 10,
+      productId: 1,
+      sku: 'EGG-30',
+      name: '30-Egg Farm Tray',
+      saleUnitLabel: '30-Egg Tray',
+      unitPriceMinor: 45000,
+      quantityUnits: 1,
+      lineTotalMinor: 45000,
+      availabilityStatus: 'IN_STOCK',
+      isAvailableForOrder: true,
+    },
+  ],
+  itemCount: 1,
+  subtotalMinor: 45000,
+  updatedAt: '2026-12-15T00:00:00.000Z',
+};
+
+const baseOrderDetail: OrderDetail = {
+  id: 50,
+  orderNumber: 'ZWN-20261215-TEST01',
+  customerId: 12,
+  customerName: 'Jane Buyer',
+  status: 'PENDING_PAYMENT',
+  paymentStatus: 'UNPAID',
+  hasReportedPayment: false,
+  fulfilmentMethod: 'FARM_DELIVERY',
+  paymentMethod: 'MPESA_MANUAL',
+  subtotalMinor: 45000,
+  deliveryFeeMinor: 20000,
+  totalMinor: 65000,
+  reservationExpiresAt: '2099-12-16T12:00:00.000Z',
+  createdAt: '2026-12-15T00:00:00.000Z',
+  deliveryZoneId: 1,
+  deliveryZoneName: 'Meru Town',
+  deliveryAddress: 'Plot 5',
+  deliveryPhone: '+254712345678',
+  notes: null,
+  items: [
+    {
+      id: 1,
+      orderId: 50,
+      productId: 1,
+      skuSnapshot: 'EGG-30',
+      nameSnapshot: '30-Egg Farm Tray',
+      saleUnitLabelSnapshot: '30-Egg Tray',
+      unitPriceMinorSnapshot: 45000,
+      quantityUnits: 1,
+      lineTotalMinor: 45000,
+    },
+  ],
+  statusHistory: [],
+  payments: [],
+  refunds: [],
+  delivery: null,
+};
+
+function renderWithRoutes(initialPath: string) {
+  useAuthMock.mockReturnValue({
+    user: {
+      id: 12,
+      fullName: 'Jane Buyer',
+      email: 'jane@example.com',
+      phone: '+254712345678',
+      role: 'CUSTOMER',
+      status: 'ACTIVE',
+    },
+  });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[initialPath]}>
+        <ToastProvider>
+          <Routes>
+            <Route path="/home/checkout" element={<CheckoutPage />} />
+            <Route path="/home/orders" element={<CustomerOrdersPage />} />
+            <Route path="/home/orders/:id" element={<CustomerOrderDetailPage />} />
+          </Routes>
+        </ToastProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe('Phase 4C.3 Checkout, Orders & Payment Reporting UI', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(cartService, 'get').mockResolvedValue(sampleCart);
+    vi.spyOn(ordersService, 'listDeliveryZones').mockResolvedValue([sampleZone]);
+  });
+
+  it('displays 45000 minor units as KSh 450, validates checkout fields, and uses one idempotencyKey per attempt', async () => {
+    const checkoutSpy = vi.spyOn(ordersService, 'checkout').mockResolvedValue({
+      order: baseOrderDetail,
+      deduplicated: false,
+    });
+    const user = userEvent.setup();
+    renderWithRoutes('/home/checkout');
+
+    expect(await screen.findByRole('heading', { name: 'Checkout' })).toBeInTheDocument();
+    expect(screen.getAllByText('KSh 450').length).toBeGreaterThanOrEqual(1);
+
+    // Missing delivery zone & address shows validation errors and keeps phone
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+    expect(screen.getByText('Select a delivery zone.')).toBeInTheDocument();
+    expect(screen.getByText('Enter a delivery address or landmark.')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('+254712345678')).toBeInTheDocument();
+    expect(checkoutSpy).not.toHaveBeenCalled();
+
+    await user.selectOptions(screen.getByLabelText('Delivery zone'), '1');
+    await user.type(screen.getByLabelText('Delivery address or landmark'), 'Plot 5, Makutano');
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+
+    await waitFor(() => expect(checkoutSpy).toHaveBeenCalledTimes(1));
+    expect(checkoutSpy.mock.calls[0]![0]).toMatchObject({
+      fulfilmentMethod: 'FARM_DELIVERY',
+      paymentMethod: 'MPESA_MANUAL',
+      deliveryZoneId: 1,
+      deliveryAddress: 'Plot 5, Makutano',
+    });
+    expect(await screen.findByRole('heading', { name: 'Order placed' })).toBeInTheDocument();
+    expect(screen.getByText('ZWN-20261215-TEST01')).toBeInTheDocument();
+    expect(screen.getByText('Requested')).toBeInTheDocument();
+    expect(screen.getByText(/^Pay by \d{2}\/\d{2}\/\d{4}/i)).toBeInTheDocument();
+    expect(screen.getByText(/Pay by M-Pesa to/i)).toBeInTheDocument();
+  });
+
+  it('renders every order status and payment status label including hollow Part paid and Expired helper text', async () => {
+    const cases: Array<{
+      id: number;
+      status: OrderStatus;
+      paymentStatus: PaymentStatus;
+      hasReportedPayment: boolean;
+    }> = [
+      { id: 1, status: 'PENDING_PAYMENT', paymentStatus: 'UNPAID', hasReportedPayment: false },
+      { id: 2, status: 'CONFIRMED', paymentStatus: 'UNPAID', hasReportedPayment: true },
+      { id: 3, status: 'DISPATCHED', paymentStatus: 'PARTIALLY_PAID', hasReportedPayment: false },
+      { id: 4, status: 'DELIVERED', paymentStatus: 'PAID', hasReportedPayment: false },
+      { id: 5, status: 'EXPIRED', paymentStatus: 'UNPAID', hasReportedPayment: false },
+      { id: 6, status: 'CANCELLED', paymentStatus: 'REFUNDED', hasReportedPayment: false },
+      { id: 7, status: 'REFUNDED', paymentStatus: 'REFUNDED', hasReportedPayment: false },
+    ];
+
+    const items: OrderSummary[] = cases.map((c) => ({
+      id: c.id,
+      orderNumber: `ZWN-20261215-00000${c.id}`,
+      customerId: 12,
+      customerName: 'Jane Buyer',
+      status: c.status,
+      paymentStatus: c.paymentStatus,
+      hasReportedPayment: c.hasReportedPayment,
+      fulfilmentMethod: 'FARM_COLLECTION',
+      paymentMethod: 'MPESA_MANUAL',
+      subtotalMinor: 45000,
+      deliveryFeeMinor: 0,
+      totalMinor: 45000,
+      reservationExpiresAt: null,
+      createdAt: '2026-12-15T00:00:00.000Z',
+    }));
+
+    vi.spyOn(ordersService, 'listMine').mockResolvedValue({ items, total: items.length, page: 1, pageSize: 15 });
+    const { container } = renderWithRoutes('/home/orders');
+
+    expect(await screen.findByText('Requested')).toBeInTheDocument();
+    expect(screen.getByText('Confirmed')).toBeInTheDocument();
+    expect(screen.getByText('Dispatched')).toBeInTheDocument();
+    expect(screen.getByText('Delivered')).toBeInTheDocument();
+    expect(screen.getByText('Expired')).toBeInTheDocument();
+    expect(screen.getByText('This order was not paid in time')).toBeInTheDocument();
+    expect(screen.getByText('Cancelled')).toBeInTheDocument();
+    expect(screen.getAllByText('Refunded').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Unpaid').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Reported')).toBeInTheDocument();
+    expect(screen.getByText('Part paid')).toBeInTheDocument();
+    expect(screen.getByText('Paid')).toBeInTheDocument();
+    // Hollow amber dot for Part paid
+    expect(container.querySelector('.border-grain-amber.bg-transparent')).toBeInTheDocument();
+  });
+
+  it('uppercases M-Pesa code, validates 10-char format, hides Cancel after report, and supports cancel dialog when unpaid', async () => {
+    vi.spyOn(ordersService, 'getMine').mockResolvedValue(baseOrderDetail);
+    const reportSpy = vi.spyOn(ordersService, 'reportPayment').mockResolvedValue({
+      order: {
+        ...baseOrderDetail,
+        hasReportedPayment: true,
+        payments: [
+          {
+            id: 1,
+            orderId: 50,
+            method: 'MPESA_MANUAL',
+            status: 'PENDING',
+            amountMinor: 65000,
+            externalRef: 'QWE1234567',
+            checkoutRequestId: null,
+            verifiedAt: null,
+            failureReason: null,
+            createdAt: '2026-12-15T00:00:00.000Z',
+          },
+        ],
+      },
+      deduplicated: false,
+    });
+    const cancelSpy = vi.spyOn(ordersService, 'cancelMine').mockResolvedValue({
+      ...baseOrderDetail,
+      status: 'CANCELLED',
+    });
+
+    const user = userEvent.setup();
+    renderWithRoutes('/home/orders/50');
+
+    expect(await screen.findByRole('heading', { name: 'ZWN-20261215-TEST01' })).toBeInTheDocument();
+    expect(screen.getByText(/^Pay by \d{2}\/\d{2}\/\d{4}/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel order' })).toBeInTheDocument();
+
+    // Invalid short code fails client validation
+    await user.type(screen.getByLabelText('M-Pesa transaction code'), 'abc');
+    expect(screen.getByLabelText('M-Pesa transaction code')).toHaveValue('ABC');
+    await user.click(screen.getByRole('button', { name: 'Submit M-Pesa code' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/10-character M-Pesa code/i);
+    expect(reportSpy).not.toHaveBeenCalled();
+
+    // Valid 10-char code submits & hides Cancel order button
+    await user.clear(screen.getByLabelText('M-Pesa transaction code'));
+    await user.type(screen.getByLabelText('M-Pesa transaction code'), 'qwe1234567');
+    await user.click(screen.getByRole('button', { name: 'Submit M-Pesa code' }));
+    await waitFor(() => expect(reportSpy).toHaveBeenCalledTimes(1));
+    expect(screen.getByText('Reported')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument();
+
+    // Unpaid order cancellation flow check
+    vi.spyOn(ordersService, 'getMine').mockResolvedValueOnce(baseOrderDetail);
+    const secondRender = renderWithRoutes('/home/orders/50');
+    await user.click(await secondRender.findByRole('button', { name: 'Cancel order' }));
+    await user.type(secondRender.getByLabelText('Cancellation reason'), 'Ordered by mistake');
+    await user.click(secondRender.getByRole('button', { name: 'Confirm cancel' }));
+    await waitFor(() => expect(cancelSpy).toHaveBeenCalledWith(50, 'Ordered by mistake'));
+  });
+});

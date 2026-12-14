@@ -1,14 +1,16 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { CustomerCatalogueItem, Role } from '@ziwani/shared';
+import type { CartSummary, CustomerCatalogueItem, Role } from '@ziwani/shared';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RequireRole } from '../app/RouteGuards';
 import { ToastProvider } from '../components';
 import { ApiError } from '../lib/api';
 import { flatNav } from '../lib/navigation';
+import { cartService } from '../services/cart';
 import { catalogueService } from '../services/catalogue';
+import { CartPage } from './CartPage';
 import { CustomerCataloguePage } from './CustomerCataloguePage';
 import { CustomerProductDetailPage } from './CustomerProductDetailPage';
 
@@ -64,6 +66,7 @@ function renderCatalogue(initialPath = '/home/products', role: Role = 'CUSTOMER'
             <Route element={<RequireRole roles={['CUSTOMER']} />}>
               <Route path="/home/products" element={<CustomerCataloguePage />} />
               <Route path="/home/products/:id" element={<CustomerProductDetailPage />} />
+              <Route path="/home/cart" element={<CartPage />} />
             </Route>
             <Route path="/today" element={<div>Staff Today Redirect</div>} />
             <Route path="/orders" element={<div>Orders Redirect</div>} />
@@ -80,6 +83,13 @@ describe('Phase 4B.3B Customer-Facing Product Catalogue UI', () => {
     vi.restoreAllMocks();
     vi.spyOn(catalogueService, 'list').mockResolvedValue(sampleItems);
     vi.spyOn(catalogueService, 'get').mockResolvedValue(sampleItems[0]!);
+    vi.spyOn(cartService, 'get').mockResolvedValue({
+      id: 1,
+      items: [],
+      itemCount: 0,
+      subtotalMinor: 0,
+      updatedAt: '2026-12-15T00:00:00.000Z',
+    });
   });
 
   it('includes Products in CUSTOMER navigation and blocks unauthorized roles', async () => {
@@ -113,21 +123,21 @@ describe('Phase 4B.3B Customer-Facing Product Catalogue UI', () => {
     resolveList(sampleItems);
 
     expect(await screen.findByText('30-Egg Farm Tray')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Shop Our Products' })).toBeInTheDocument();
-    expect(screen.getByText('Quality poultry products from Ziwani Poultry Farm.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Products' })).toBeInTheDocument();
     expect(screen.getByText('Dressed Broiler')).toBeInTheDocument();
     expect(screen.getByText('Composted Manure 50kg')).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'View Product' })).toHaveLength(3);
+    expect(screen.getAllByRole('button', { name: 'Add to cart' })).toHaveLength(3);
 
     expect(screen.getByText('KSh 450')).toBeInTheDocument();
     expect(screen.getByText('KSh 650.50')).toBeInTheDocument();
     expect(screen.getByText('KSh 250')).toBeInTheDocument();
 
-    const listing = screen.getByRole('region', { name: 'Product listing' });
-    expect(within(listing).getByText('In Stock', { selector: 'span' })).toBeInTheDocument();
-    expect(within(listing).getByText('Low Stock', { selector: 'span' })).toBeInTheDocument();
-    expect(within(listing).getByText('Out of Stock', { selector: 'span' })).toBeInTheDocument();
-    expect(screen.getByText('Showing 3 products')).toBeInTheDocument();
+    // Only Available and Out of stock (no Low Stock badge, no search when <= 12 products)
+    expect(screen.getAllByText('Available')).toHaveLength(2);
+    expect(screen.getByText('Out of stock')).toBeInTheDocument();
+    expect(screen.queryByText(/Low stock/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/search products/i)).not.toBeInTheDocument();
 
     // Neutral placeholder for null image, and broken image fallback on error
     expect(screen.getByLabelText('Dressed Broiler placeholder')).toBeInTheDocument();
@@ -135,46 +145,60 @@ describe('Phase 4B.3B Customer-Facing Product Catalogue UI', () => {
     fireEvent.error(brokenImg);
     expect(await screen.findByLabelText('Composted Manure 50kg placeholder')).toBeInTheDocument();
 
-    // Zero internal stock/ledger/cart leakage
-    expect(screen.queryByText(/availableUnits|eggCollection|sourceFlock|add to cart|checkout/i)).not.toBeInTheDocument();
+    // Zero internal stock/ledger leakage
+    expect(screen.queryByText(/availableUnits|eggCollection|sourceFlock/i)).not.toBeInTheDocument();
   });
 
-  it('supports search, category filter, availability filter, sorting, and empty search reset', async () => {
-    const listSpy = vi.spyOn(catalogueService, 'list').mockResolvedValue(sampleItems);
+  it('supports category chips, shows search when > 12 products, and adds to cart with error handling', async () => {
+    const manyItems = Array.from({ length: 13 }, (_, idx) => ({
+      ...sampleItems[0]!,
+      id: idx + 1,
+      sku: `EGG-${idx + 1}`,
+      name: `Egg Pack ${idx + 1}`,
+    }));
+    const listSpy = vi.spyOn(catalogueService, 'list').mockResolvedValue(manyItems);
+    const upsertSpy = vi.spyOn(cartService, 'upsertItem').mockResolvedValue({
+      id: 1,
+      items: [
+        {
+          id: 10,
+          productId: 1,
+          sku: 'EGG-1',
+          name: 'Egg Pack 1',
+          saleUnitLabel: '30-Egg Tray',
+          unitPriceMinor: 45000,
+          quantityUnits: 2,
+          lineTotalMinor: 90000,
+          availabilityStatus: 'IN_STOCK',
+          isAvailableForOrder: true,
+        },
+      ],
+      itemCount: 2,
+      subtotalMinor: 90000,
+      updatedAt: '2026-12-15T00:00:00.000Z',
+    });
+
     const user = userEvent.setup();
     renderCatalogue();
 
-    await screen.findByText('30-Egg Farm Tray');
+    await screen.findByText('Egg Pack 1');
+    expect(screen.getByLabelText(/search products/i)).toBeInTheDocument();
 
-    // Sort price descending -> Dressed Broiler (650.50) first
-    await user.selectOptions(screen.getByLabelText(/sort by/i), 'PRICE_DESC');
-    const headingsDesc = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-    expect(headingsDesc[0]).toBe('Dressed Broiler');
+    // Stepper increment & Add to cart
+    await user.click(screen.getByRole('button', { name: /^increase quantity for egg pack 1$/i }));
+    await user.click(screen.getAllByRole('button', { name: 'Add to cart' })[0]!);
+    await waitFor(() => expect(upsertSpy).toHaveBeenCalledWith(1, 2));
 
-    // Sort price ascending -> Composted Manure 50kg (250) first
-    await user.selectOptions(screen.getByLabelText(/sort by/i), 'PRICE_ASC');
-    const headingsAsc = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-    expect(headingsAsc[0]).toBe('Composted Manure 50kg');
+    // Insufficient stock 409 shows customer-safe message without stock counts
+    upsertSpy.mockRejectedValueOnce(new ApiError(409, 'Only 1 unit left'));
+    await user.click(screen.getAllByRole('button', { name: 'Add to cart' })[0]!);
+    expect(await screen.findByRole('alert')).toHaveTextContent('We cannot supply that quantity right now.');
 
-    // Availability filter -> Low Stock only
-    await user.click(screen.getByRole('button', { name: 'Low Stock' }));
-    expect(screen.getByText('Showing 1 product')).toBeInTheDocument();
-    expect(screen.queryByText('30-Egg Farm Tray')).not.toBeInTheDocument();
-
-    // Clear filters restores all 3
-    await user.click(screen.getAllByRole('button', { name: /clear filters/i })[0]!);
-    expect(screen.getByText('Showing 3 products')).toBeInTheDocument();
-
-    // Category filter passes to API and search empty state works
+    // Category filter passes to API and empty state works
     listSpy.mockResolvedValueOnce([]);
     await user.click(screen.getByRole('button', { name: 'By-product' }));
     await waitFor(() => expect(listSpy).toHaveBeenCalledWith({ category: 'BY_PRODUCT' }));
     expect(await screen.findByText(/no matching products/i)).toBeInTheDocument();
-
-    // Search passes search query
-    listSpy.mockResolvedValueOnce([]);
-    await user.type(screen.getByLabelText(/search products/i), 'nonexistent');
-    await waitFor(() => expect(listSpy).toHaveBeenCalledWith({ search: 'nonexistent', category: 'BY_PRODUCT' }));
   });
 
   it('renders empty catalogue state and API error with retry (never empty state on failure)', async () => {
@@ -190,17 +214,68 @@ describe('Phase 4B.3B Customer-Facing Product Catalogue UI', () => {
     expect(await screen.findByText(/no products available yet/i)).toBeInTheDocument();
   });
 
-  it('renders customer-safe product detail page and navigates back to catalogue', async () => {
+  it('renders customer-safe product detail page without SKU and navigates back to catalogue', async () => {
     const user = userEvent.setup();
     renderCatalogue('/home/products/1', 'CUSTOMER');
 
     expect(await screen.findByRole('heading', { name: '30-Egg Farm Tray' })).toBeInTheDocument();
     expect(screen.getByText('KSh 450')).toBeInTheDocument();
-    expect(screen.getByText('In Stock')).toBeInTheDocument();
+    expect(screen.getByText('Available')).toBeInTheDocument();
     expect(screen.getByText('Fresh grade-A eggs in 30-egg tray.')).toBeInTheDocument();
-    expect(screen.queryByText(/availableUnits|eggCollection|sourceFlock|add to cart/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('EGG-30')).not.toBeInTheDocument();
+    expect(screen.queryByText(/availableUnits|eggCollection|sourceFlock/i)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('link', { name: /back to catalogue/i }));
-    expect(await screen.findByText('Showing 3 products')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Products' })).toBeInTheDocument();
+  });
+
+  it('renders cart page with quantity update and item removal', async () => {
+    const initialCart: CartSummary = {
+      id: 1,
+      items: [
+        {
+          id: 10,
+          productId: 1,
+          sku: 'EGG-30',
+          name: '30-Egg Farm Tray',
+          saleUnitLabel: '30-Egg Tray',
+          unitPriceMinor: 45000,
+          quantityUnits: 1,
+          lineTotalMinor: 45000,
+          availabilityStatus: 'IN_STOCK',
+          isAvailableForOrder: true,
+        },
+      ],
+      itemCount: 1,
+      subtotalMinor: 45000,
+      updatedAt: '2026-12-15T00:00:00.000Z',
+    };
+    vi.spyOn(cartService, 'get').mockResolvedValue(initialCart);
+    const upsertSpy = vi.spyOn(cartService, 'upsertItem').mockResolvedValue({
+      ...initialCart,
+      items: [{ ...initialCart.items[0]!, quantityUnits: 2, lineTotalMinor: 90000 }],
+      itemCount: 2,
+      subtotalMinor: 90000,
+    });
+    const removeSpy = vi.spyOn(cartService, 'removeItem').mockResolvedValue({
+      ...initialCart,
+      items: [],
+      itemCount: 0,
+      subtotalMinor: 0,
+    });
+
+    const user = userEvent.setup();
+    renderCatalogue('/home/cart', 'CUSTOMER');
+
+    expect(await screen.findByRole('heading', { name: 'Your Cart' })).toBeInTheDocument();
+    expect(screen.getAllByText('KSh 450').length).toBeGreaterThanOrEqual(1);
+
+    await user.click(screen.getByRole('button', { name: /increase quantity for 30-egg farm tray/i }));
+    await waitFor(() => expect(upsertSpy).toHaveBeenCalledWith(1, 2));
+    expect(await screen.findAllByText('KSh 900')).not.toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: /remove 30-egg farm tray/i }));
+    await waitFor(() => expect(removeSpy).toHaveBeenCalledWith(1));
+    expect(await screen.findByText('Your cart is empty')).toBeInTheDocument();
   });
 });

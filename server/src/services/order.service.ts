@@ -12,6 +12,7 @@ import {
   type PaginatedResult,
   type PaymentMethod,
   type PaymentStatus,
+  type ReportMpesaPaymentInput,
   type UpdateDeliveryZoneInput,
   type UpdateOrderStatusInput,
 } from '@ziwani/shared';
@@ -38,6 +39,11 @@ function generateOrderNumber(now: Date): string {
 
 const ORDER_SUMMARY_INCLUDE = {
   customer: { select: { fullName: true } },
+  payments: {
+    where: { status: 'PENDING', externalRef: { not: null } },
+    select: { id: true },
+    take: 1,
+  },
 } satisfies Prisma.OrderInclude;
 
 const ORDER_DETAIL_INCLUDE = {
@@ -76,7 +82,12 @@ function toDeliveryZoneItem(z: {
   };
 }
 
-function toOrderSummary(o: OrderSummaryRow): OrderSummary {
+function toOrderSummary(
+  o: OrderSummaryRow | OrderDetailRow,
+): OrderSummary {
+  const hasReportedPayment = o.payments.some((p) =>
+    'status' in p && 'externalRef' in p ? p.status === 'PENDING' && Boolean(p.externalRef) : true,
+  );
   return {
     id: o.id,
     orderNumber: o.orderNumber,
@@ -84,6 +95,7 @@ function toOrderSummary(o: OrderSummaryRow): OrderSummary {
     customerName: o.customer.fullName,
     status: o.status as OrderStatus,
     paymentStatus: o.paymentStatus as PaymentStatus,
+    hasReportedPayment,
     fulfilmentMethod: o.fulfilmentMethod as FulfilmentMethod,
     paymentMethod: o.paymentMethod as PaymentMethod,
     subtotalMinor: o.subtotalMinor,
@@ -659,16 +671,31 @@ export async function cancelCustomerOrder(
   ip?: string,
 ): Promise<OrderDetail> {
   const now = new Date();
+  const CANCEL_BLOCKED_MSG = 'This order can no longer be cancelled online. Please call the farm.';
+
   const updated = await runWithLockRetry(() =>
     prisma.$transaction(async (tx) => {
       const order = await tx.order.findFirst({ where: { id: orderId, customerId } });
       if (!order) throw notFound('Order not found.');
-      if (order.status !== 'PENDING_PAYMENT' && order.status !== 'CONFIRMED') {
-        throw conflict(`Order cannot be self-cancelled once it is ${order.status}.`);
+      if (order.status !== 'PENDING_PAYMENT' || order.paymentStatus !== 'UNPAID') {
+        throw conflict(CANCEL_BLOCKED_MSG);
+      }
+
+      const blockingPaymentCount = await tx.paymentTransaction.count({
+        where: {
+          orderId: order.id,
+          OR: [
+            { status: 'VERIFIED' },
+            { status: 'PENDING', externalRef: { not: null } },
+          ],
+        },
+      });
+      if (blockingPaymentCount > 0) {
+        throw conflict(CANCEL_BLOCKED_MSG);
       }
 
       const upd = await tx.order.updateMany({
-        where: { id: order.id, status: order.status },
+        where: { id: order.id, status: 'PENDING_PAYMENT', paymentStatus: 'UNPAID' },
         data: {
           status: 'CANCELLED',
           cancelledAt: now,
@@ -703,6 +730,158 @@ export async function cancelCustomerOrder(
   });
 
   return toOrderDetail(updated);
+}
+
+export async function reportCustomerMpesaPayment(
+  orderId: number,
+  customerId: number,
+  input: ReportMpesaPaymentInput,
+  ip?: string,
+): Promise<{ order: OrderDetail; deduplicated: boolean }> {
+  const maskedCode = `******${input.transactionCode.slice(-4)}`;
+  const logAttempt = (action: string, detail: string) =>
+    safeAudit({
+      userId: customerId,
+      action,
+      entity: 'Order',
+      entityId: orderId,
+      detail: `${detail}, code=${maskedCode}, amountMinor=${input.amountMinor}`,
+      ipAddress: ip,
+    });
+
+  const existingIdem = await prisma.paymentTransaction.findUnique({
+    where: { idempotencyKey: input.idempotencyKey },
+  });
+  if (existingIdem) {
+    if (
+      existingIdem.orderId !== orderId ||
+      existingIdem.externalRef !== input.transactionCode ||
+      existingIdem.amountMinor !== input.amountMinor
+    ) {
+      await logAttempt('PAYMENT_REPORT_FAILED', 'reason=idempotency_mismatch');
+      throw conflict('Idempotency key already used for a different payment report.');
+    }
+    const order = await prisma.order.findFirst({
+      where: { id: orderId, customerId },
+      include: ORDER_DETAIL_INCLUDE,
+    });
+    if (!order) {
+      await logAttempt('PAYMENT_REPORT_FAILED', 'reason=order_not_found');
+      throw notFound('Order not found.');
+    }
+    await logAttempt('PAYMENT_REPORT_REPLAYED', `orderNumber=${order.orderNumber}`);
+    return { order: toOrderDetail(order), deduplicated: true };
+  }
+
+  try {
+    const result = await runWithLockRetry(() =>
+      prisma.$transaction(async (tx) => {
+        const order = await tx.order.findFirst({ where: { id: orderId, customerId } });
+        if (!order) {
+          throw notFound('Order not found.');
+        }
+
+        if (order.paymentMethod !== 'MPESA_MANUAL') {
+          throw badRequest('Payment reporting is only available for manual M-Pesa orders.');
+        }
+
+        if (
+          order.paymentStatus === 'PAID' ||
+          order.status === 'CANCELLED' ||
+          order.status === 'EXPIRED' ||
+          order.status === 'REFUNDED' ||
+          order.status === 'COMPLETED' ||
+          order.status === 'DELIVERED'
+        ) {
+          throw conflict(`Payment cannot be reported for an order in status ${order.status}.`);
+        }
+
+        const dupTx = await tx.paymentTransaction.findUnique({
+          where: { idempotencyKey: input.idempotencyKey },
+        });
+        if (dupTx) {
+          if (
+            dupTx.orderId !== orderId ||
+            dupTx.externalRef !== input.transactionCode ||
+            dupTx.amountMinor !== input.amountMinor
+          ) {
+            throw conflict('Idempotency key already used for a different payment report.');
+          }
+          const full = await tx.order.findUniqueOrThrow({
+            where: { id: order.id },
+            include: ORDER_DETAIL_INCLUDE,
+          });
+          return { order: full, deduplicated: true };
+        }
+
+        const pendingCount = await tx.paymentTransaction.count({
+          where: {
+            orderId: order.id,
+            status: 'PENDING',
+            externalRef: { not: null },
+          },
+        });
+        if (pendingCount >= 3) {
+          throw conflict('You have reached the maximum of 3 pending payment reports for this order.');
+        }
+
+        await tx.paymentTransaction.create({
+          data: {
+            orderId: order.id,
+            method: 'MPESA_MANUAL',
+            status: 'PENDING',
+            amountMinor: input.amountMinor,
+            externalRef: input.transactionCode,
+            idempotencyKey: input.idempotencyKey,
+            recordedById: customerId,
+          },
+        });
+
+        const full = await tx.order.findUniqueOrThrow({
+          where: { id: order.id },
+          include: ORDER_DETAIL_INCLUDE,
+        });
+        return { order: full, deduplicated: false };
+      }),
+    );
+
+    await logAttempt(
+      result.deduplicated ? 'PAYMENT_REPORT_REPLAYED' : 'PAYMENT_REPORTED',
+      `orderNumber=${result.order.orderNumber}`,
+    );
+    return { order: toOrderDetail(result.order), deduplicated: result.deduplicated };
+  } catch (err) {
+    if (isP2002(err)) {
+      const idemRetry = await prisma.paymentTransaction.findUnique({
+        where: { idempotencyKey: input.idempotencyKey },
+      });
+      if (idemRetry) {
+        if (
+          idemRetry.orderId === orderId &&
+          idemRetry.externalRef === input.transactionCode &&
+          idemRetry.amountMinor === input.amountMinor
+        ) {
+          const order = await prisma.order.findFirst({
+            where: { id: orderId, customerId },
+            include: ORDER_DETAIL_INCLUDE,
+          });
+          if (order) {
+            await logAttempt('PAYMENT_REPORT_REPLAYED', `orderNumber=${order.orderNumber}`);
+            return { order: toOrderDetail(order), deduplicated: true };
+          }
+        }
+        await logAttempt('PAYMENT_REPORT_FAILED', 'reason=idempotency_mismatch');
+        throw conflict('Idempotency key already used for a different payment report.');
+      }
+      await logAttempt('PAYMENT_REPORT_FAILED', 'reason=duplicate_code');
+      throw conflict('This code could not be used. Check it and try again.');
+    }
+    await logAttempt(
+      'PAYMENT_REPORT_FAILED',
+      `reason=${err instanceof Error ? err.message.slice(0, 80) : 'error'}`,
+    );
+    throw err;
+  }
 }
 
 const ALLOWED_4C2_TRANSITIONS: Partial<Record<OrderStatus, readonly OrderStatus[]>> = {

@@ -1170,6 +1170,7 @@ export interface OrderSummary {
   customerName: string;
   status: import('./constants').OrderStatus;
   paymentStatus: import('./constants').PaymentStatus;
+  hasReportedPayment: boolean;
   fulfilmentMethod: import('./constants').FulfilmentMethod;
   paymentMethod: import('./constants').PaymentMethod;
   subtotalMinor: number;

@@ -1508,6 +1508,19 @@ export const updateOrderStatusSchema = z
   .strict();
 export type UpdateOrderStatusInput = z.infer<typeof updateOrderStatusSchema>;
 
+export const reportMpesaPaymentSchema = z
+  .object({
+    transactionCode: z
+      .string({ required_error: 'Enter the M-Pesa transaction code' })
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z0-9]{10}$/, 'Enter a valid 10-character M-Pesa code (letters and digits only)'),
+    amountMinor: z.coerce.number().int('Amount must be integer minor units').min(1).max(100_000_000),
+    idempotencyKey: productIdempotencyKeySchema,
+  })
+  .strict();
+export type ReportMpesaPaymentInput = z.infer<typeof reportMpesaPaymentSchema>;
+
 export const recordPaymentAttemptSchema = z
   .object({
     method: z.enum(PAYMENT_METHODS),
