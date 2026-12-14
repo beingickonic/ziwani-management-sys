@@ -17,7 +17,8 @@
     "db:seed": "npm run db:seed -w server"
   },
   "devDependencies": {
-    "concurrently": "^10.1.0"
+    "concurrently": "^10.1.0",
+    "playwright-core": "^1.66.0"
   },
   "engines": {
     "node": ">=26.15.0",

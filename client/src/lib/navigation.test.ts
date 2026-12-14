@@ -11,7 +11,7 @@ describe('role-aware navigation', () => {
     }
   });
   it('hides money and sales from workers', () => {
-    expect(labels('WORKER')).toEqual(['Today', 'Flocks and houses', 'Eggs', 'Feed', 'Health']);
+    expect(labels('WORKER')).toEqual(['Today', 'Houses', 'Flocks', 'Eggs', 'Feed', 'Health']);
   });
   it('gives dispatchers only orders and deliveries', () => {
     expect(labels('DISPATCHER')).toEqual(['Orders', 'Deliveries']);

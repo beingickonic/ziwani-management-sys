@@ -13,7 +13,7 @@ export function PageHeader({ title, description, actions }: PageHeaderProps) {
         <h1 className="text-page-title-mobile text-ink sm:text-page-title">{title}</h1>
         {description ? <p className="mt-xs text-body-md text-ink-muted">{description}</p> : null}
       </div>
-      {actions ? <div className="flex shrink-0 flex-wrap items-center gap-sm">{actions}</div> : null}
+      {actions ? <div className="flex min-w-0 flex-wrap items-center gap-sm">{actions}</div> : null}
     </div>
   );
 }

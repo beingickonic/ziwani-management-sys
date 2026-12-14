@@ -1,5 +1,5 @@
-// Ziwani Management: Phase 1 schema (identity and security only).
-// SQLite stores role and status as strings; allowed values live in @ziwani/shared and are validated with zod.
+// Ziwani Management: Phase 1 + Phase 2A schema (identity, security, houses, flocks, flock events).
+// SQLite stores role, status and types as strings; allowed values live in @ziwani/shared and are validated with zod.
 // Avoid SQLite-only features so the schema moves cleanly to PostgreSQL later.
 
 generator client {
@@ -33,9 +33,36 @@ model User {
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  loginAttempts LoginAttempt[]
-  auditLogs     AuditLog[]
-  notifications Notification[]
+  loginAttempts       LoginAttempt[]
+  auditLogs           AuditLog[]
+  notifications       Notification[]
+  housesCreated       House[]            @relation("HouseCreatedBy")
+  flocksCreated       Flock[]            @relation("FlockCreatedBy")
+  flockEventsRecorded FlockEvent[]       @relation("FlockEventRecordedBy")
+  eggPackagingCreated EggPackagingUnit[] @relation("EggPackagingCreatedBy")
+  eggCollections      EggCollection[]    @relation("EggCollectionRecordedBy")
+  eggCollectionsEdit  EggCollection[]    @relation("EggCollectionUpdatedBy")
+  feedTypesCreated    FeedType[]         @relation("FeedTypeCreatedBy")
+  feedMovements       FeedStockMovement[] @relation("FeedMovementRecordedBy")
+  healthIncidentsRecorded    HealthIncident[]          @relation("HealthIncidentRecordedBy")
+  healthIncidentsUpdated     HealthIncident[]          @relation("HealthIncidentUpdatedBy")
+  healthObservations         HealthObservation[]       @relation("HealthObservationRecordedBy")
+  vetConsultations           VeterinaryConsultation[]  @relation("VetConsultationRecordedBy")
+  vaccinesCreated            Vaccine[]                 @relation("VaccineCreatedBy")
+  vaccinationSchedulesAssigned VaccinationSchedule[]   @relation("VaccinationAssignedTo")
+  vaccinationSchedulesCreated  VaccinationSchedule[]   @relation("VaccinationScheduleCreatedBy")
+  vaccinationSchedulesUpdated  VaccinationSchedule[]   @relation("VaccinationScheduleUpdatedBy")
+  vaccinationsAdministered   VaccinationRecord[]       @relation("VaccinationAdministeredBy")
+  medicationsCreated         Medication[]              @relation("MedicationCreatedBy")
+  medicationBatchesCreated   MedicationBatch[]         @relation("MedicationBatchCreatedBy")
+  medicationMovements        MedicationStockMovement[] @relation("MedicationMovementRecordedBy")
+  treatmentsResponsible      Treatment[]               @relation("TreatmentResponsibleUser")
+  treatmentsRecorded         Treatment[]               @relation("TreatmentRecordedBy")
+  treatmentAdministrations   TreatmentAdministration[] @relation("TreatmentAdminRecordedBy")
+  treatmentsAdministered     TreatmentAdministration[] @relation("TreatmentAdministeredBy")
+  withdrawalsResponsible     WithdrawalRestriction[]   @relation("WithdrawalResponsibleUser")
+  withdrawalsRecorded        WithdrawalRestriction[]   @relation("WithdrawalRecordedBy")
+  withdrawalsCleared         WithdrawalRestriction[]   @relation("WithdrawalClearedBy")
 
   @@index([role, status])
 }
@@ -76,10 +103,592 @@ model Notification {
   type      String
   title     String
   body      String?
+  dedupeKey String?
   readAt    DateTime?
   createdAt DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id])
 
+  @@unique([userId, dedupeKey])
   @@index([userId, readAt])
+}
+
+model House {
+  id          Int      @id @default(autoincrement())
+  code        String   @unique
+  name        String
+  description String?
+  section     String?
+  /// LAYER | BROILER | KIENYEJI | GROWER | GENERAL
+  houseType   String
+  capacity    Int
+  /// ACTIVE | INACTIVE | MAINTENANCE
+  status      String   @default("ACTIVE")
+  createdById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy      User?           @relation("HouseCreatedBy", fields: [createdById], references: [id])
+  flocks         Flock[]
+  eventsFrom     FlockEvent[]    @relation("FlockEventFromHouse")
+  eventsTo       FlockEvent[]    @relation("FlockEventToHouse")
+  eggCollections EggCollection[]
+  feedMovements  FeedStockMovement[]
+  healthIncidents     HealthIncident[]
+  vetConsultations    VeterinaryConsultation[]
+  vaccinationRecords  VaccinationRecord[]
+  treatments          Treatment[]
+
+  @@index([status])
+  @@index([houseType])
+}
+
+model Flock {
+  id                Int       @id @default(autoincrement())
+  reference         String    @unique
+  name              String
+  /// LAYER | BROILER | KIENYEJI | OTHER
+  poultryType       String
+  breed             String?
+  /// EGG_PRODUCTION | MEAT | DUAL_PURPOSE | BREEDING | OTHER
+  purpose           String?
+  initialPopulation Int
+  currentPopulation Int
+  arrivalDate       DateTime
+  sourceName        String?
+  houseId           Int
+  /// ACTIVE | COMPLETED | CULLED | ARCHIVED
+  status            String    @default("ACTIVE")
+  closedAt          DateTime?
+  notes             String?
+  createdById       Int?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  house          House           @relation(fields: [houseId], references: [id])
+  createdBy      User?           @relation("FlockCreatedBy", fields: [createdById], references: [id])
+  events         FlockEvent[]
+  eggCollections EggCollection[]
+  feedMovements  FeedStockMovement[]
+  healthIncidents     HealthIncident[]
+  vetConsultations    VeterinaryConsultation[]
+  vaccinationSchedules VaccinationSchedule[]
+  vaccinationRecords  VaccinationRecord[]
+  treatments          Treatment[]
+  withdrawalRestrictions WithdrawalRestriction[]
+
+  @@index([status])
+  @@index([houseId, status])
+  @@index([poultryType])
+}
+
+model FlockEvent {
+  id               Int      @id @default(autoincrement())
+  flockId          Int
+  /// PLACEMENT | HOUSE_TRANSFER | ADDITION | MORTALITY | ADJUSTMENT | CLOSURE
+  eventType        String
+  quantityDelta    Int
+  populationBefore Int
+  populationAfter  Int
+  fromHouseId      Int?
+  toHouseId        Int?
+  eventDate        DateTime
+  reason           String?
+  notes            String?
+  recordedById     Int
+  createdAt        DateTime @default(now())
+
+  flock      Flock  @relation(fields: [flockId], references: [id])
+  fromHouse  House? @relation("FlockEventFromHouse", fields: [fromHouseId], references: [id])
+  toHouse    House? @relation("FlockEventToHouse", fields: [toHouseId], references: [id])
+  recordedBy User   @relation("FlockEventRecordedBy", fields: [recordedById], references: [id])
+  healthObservation HealthObservation?
+
+  @@index([flockId, eventDate])
+  @@index([eventType, createdAt])
+  @@index([toHouseId])
+}
+
+model EggPackagingUnit {
+  id          Int      @id @default(autoincrement())
+  code        String   @unique
+  name        String
+  eggsPerUnit Int
+  isDefault   Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  createdById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User? @relation("EggPackagingCreatedBy", fields: [createdById], references: [id])
+
+  @@index([isActive])
+}
+
+model EggCollection {
+  id                    Int      @id @default(autoincrement())
+  collectionDate        DateTime
+  flockId               Int
+  houseId               Int
+  normalEggs            Int
+  smallEggs             Int
+  crackedEggs           Int
+  damagedEggs           Int
+  totalEggs             Int
+  liveBirdsAtCollection Int
+  notes                 String?
+  recordedById          Int
+  updatedById           Int?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  flock      Flock @relation(fields: [flockId], references: [id])
+  house      House @relation(fields: [houseId], references: [id])
+  recordedBy User  @relation("EggCollectionRecordedBy", fields: [recordedById], references: [id])
+  updatedBy  User? @relation("EggCollectionUpdatedBy", fields: [updatedById], references: [id])
+
+  @@unique([flockId, collectionDate])
+  @@index([collectionDate])
+  @@index([houseId, collectionDate])
+  @@index([flockId, collectionDate])
+}
+
+model FeedType {
+  id                     Int      @id @default(autoincrement())
+  code                   String   @unique
+  name                   String
+  description            String?
+  /// LAYER | BROILER | KIENYEJI | GROWER | GENERAL
+  poultryCategory        String?
+  lowStockThresholdGrams Int?
+  currentStockGrams      Int      @default(0)
+  isActive               Boolean  @default(true)
+  createdById            Int?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  createdBy User?               @relation("FeedTypeCreatedBy", fields: [createdById], references: [id])
+  movements FeedStockMovement[]
+
+  @@index([isActive])
+  @@index([poultryCategory])
+}
+
+model FeedStockMovement {
+  id                 Int      @id @default(autoincrement())
+  feedTypeId         Int
+  /// STOCK_RECEIVED | FEED_ISSUED | STOCK_ADJUSTMENT | STOCK_REVERSAL
+  movementType       String
+  quantityDeltaGrams Int
+  balanceBeforeGrams Int
+  balanceAfterGrams  Int
+  movementDate       DateTime
+  flockId            Int?
+  houseId            Int?
+  referenceNo        String?
+  idempotencyKey     String?  @unique
+  sourceRef          String?
+  reason             String?
+  notes              String?
+  reversedMovementId Int?     @unique
+  recordedById       Int
+  createdAt          DateTime @default(now())
+
+  feedType         FeedType           @relation(fields: [feedTypeId], references: [id])
+  flock            Flock?             @relation(fields: [flockId], references: [id])
+  house            House?             @relation(fields: [houseId], references: [id])
+  recordedBy       User               @relation("FeedMovementRecordedBy", fields: [recordedById], references: [id])
+  reversedMovement FeedStockMovement? @relation("FeedMovementReversal", fields: [reversedMovementId], references: [id])
+  reversedBy       FeedStockMovement? @relation("FeedMovementReversal")
+
+  @@index([feedTypeId, movementDate])
+  @@index([movementType, movementDate])
+  @@index([flockId, movementDate])
+  @@index([houseId, movementDate])
+}
+
+// ─── Phase 3C: Poultry Health, Vaccination, Medication & Withdrawal ───
+
+model HealthIncident {
+  id                 Int       @id @default(autoincrement())
+  reference          String    @unique
+  flockId            Int
+  houseId            Int
+  incidentDate       DateTime
+  title              String
+  observedSymptoms   String
+  suspectedCondition String?
+  confirmedDiagnosis String?
+  /// LOW | MODERATE | HIGH | CRITICAL
+  severity           String
+  /// OPEN | MONITORING | RESOLVED | CLOSED
+  status             String    @default("OPEN")
+  affectedCount      Int?
+  followUpDate       DateTime?
+  /// PENDING | SCHEDULED | COMPLETED | NOT_REQUIRED
+  followUpStatus     String    @default("PENDING")
+  resolutionNotes    String?
+  resolvedAt         DateTime?
+  recordedById       Int
+  updatedById        Int?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  flock         Flock                    @relation(fields: [flockId], references: [id])
+  house         House                    @relation(fields: [houseId], references: [id])
+  recordedBy    User                     @relation("HealthIncidentRecordedBy", fields: [recordedById], references: [id])
+  updatedBy     User?                    @relation("HealthIncidentUpdatedBy", fields: [updatedById], references: [id])
+  observations  HealthObservation[]
+  consultations VeterinaryConsultation[]
+  treatments    Treatment[]
+
+  @@index([flockId, status])
+  @@index([houseId, incidentDate])
+  @@index([severity, status])
+  @@index([followUpDate])
+}
+
+model HealthObservation {
+  id               Int      @id @default(autoincrement())
+  incidentId       Int
+  observationDate  DateTime
+  observedSymptoms String
+  flockCondition   String
+  /// LOW | MODERATE | HIGH | CRITICAL
+  severity         String
+  affectedCount    Int?
+  deceasedCount    Int      @default(0)
+  flockEventId     Int?     @unique
+  notes            String?
+  recordedById     Int
+  createdAt        DateTime @default(now())
+
+  incident   HealthIncident @relation(fields: [incidentId], references: [id])
+  flockEvent FlockEvent?    @relation(fields: [flockEventId], references: [id])
+  recordedBy User           @relation("HealthObservationRecordedBy", fields: [recordedById], references: [id])
+
+  @@index([incidentId, observationDate])
+}
+
+model VeterinaryConsultation {
+  id                 Int       @id @default(autoincrement())
+  flockId            Int
+  houseId            Int?
+  incidentId         Int?
+  consultationDate   DateTime
+  vetName            String
+  vetLicenseOrClinic String?
+  vetContact         String?
+  diagnosis          String?
+  recommendations    String
+  followUpDate       DateTime?
+  notes              String?
+  recordedById       Int
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  flock      Flock           @relation(fields: [flockId], references: [id])
+  house      House?          @relation(fields: [houseId], references: [id])
+  incident   HealthIncident? @relation(fields: [incidentId], references: [id])
+  recordedBy User            @relation("VetConsultationRecordedBy", fields: [recordedById], references: [id])
+  treatments Treatment[]
+
+  @@index([flockId, consultationDate])
+  @@index([incidentId])
+}
+
+model Vaccine {
+  id                   Int      @id @default(autoincrement())
+  code                 String   @unique
+  name                 String
+  description          String?
+  /// LAYER | BROILER | KIENYEJI | OTHER | ALL
+  targetPoultryType    String
+  diseasePrevented     String
+  /// DRINKING_WATER | EYE_DROP | SPRAY | INJECTION_SC | INJECTION_IM | WING_WEB | OTHER
+  administrationMethod String
+  manufacturer         String?
+  formulation          String?
+  storageInstructions  String?
+  referenceDoc         String?
+  isActive             Boolean  @default(true)
+  createdById          Int?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  createdBy User?                 @relation("VaccineCreatedBy", fields: [createdById], references: [id])
+  schedules VaccinationSchedule[]
+  records   VaccinationRecord[]
+
+  @@index([isActive, targetPoultryType])
+}
+
+model VaccinationSchedule {
+  id                       Int       @id @default(autoincrement())
+  scheduleName             String?
+  flockId                  Int
+  vaccineId                Int
+  scheduledDate            DateTime
+  recommendedAgeDays       Int?
+  recommendedStage         String?
+  veterinaryGuidanceSource String
+  vetInstructions          String?
+  assignedToId             Int?
+  /// SCHEDULED | COMPLETED | MISSED | POSTPONED | CANCELLED
+  status                   String    @default("SCHEDULED")
+  postponedToDate          DateTime?
+  statusReason             String?
+  notes                    String?
+  createdById              Int
+  updatedById              Int?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  flock      Flock              @relation(fields: [flockId], references: [id])
+  vaccine    Vaccine            @relation(fields: [vaccineId], references: [id])
+  assignedTo User?              @relation("VaccinationAssignedTo", fields: [assignedToId], references: [id])
+  createdBy  User               @relation("VaccinationScheduleCreatedBy", fields: [createdById], references: [id])
+  updatedBy  User?              @relation("VaccinationScheduleUpdatedBy", fields: [updatedById], references: [id])
+  record     VaccinationRecord?
+
+  @@index([flockId, scheduledDate])
+  @@index([status, scheduledDate])
+  @@index([vaccineId])
+}
+
+model VaccinationRecord {
+  id                     Int      @id @default(autoincrement())
+  scheduleId             Int?     @unique
+  flockId                Int
+  houseId                Int
+  vaccineId              Int
+  administeredDate       DateTime
+  birdsCovered           Int
+  birdsMissed            Int      @default(0)
+  administrationMethod   String
+  batchNumber            String
+  expiryDate             DateTime
+  administeredById       Int
+  veterinaryProfessional String?
+  dosageInstructions     String?
+  idempotencyKey         String?  @unique
+  notes                  String?
+  createdAt              DateTime @default(now())
+
+  schedule       VaccinationSchedule? @relation(fields: [scheduleId], references: [id])
+  flock          Flock                @relation(fields: [flockId], references: [id])
+  house          House                @relation(fields: [houseId], references: [id])
+  vaccine        Vaccine              @relation(fields: [vaccineId], references: [id])
+  administeredBy User                 @relation("VaccinationAdministeredBy", fields: [administeredById], references: [id])
+
+  @@index([flockId, administeredDate])
+  @@index([vaccineId, administeredDate])
+}
+
+model Medication {
+  id                     Int      @id @default(autoincrement())
+  code                   String   @unique
+  name                   String
+  activeIngredient       String
+  /// ANTIBIOTIC | ANTICOCCIDIAL | VITAMIN_SUPPLEMENT | DEWORMER | DISINFECTANT | ANALGESIC | OTHER
+  productType            String
+  manufacturer           String?
+  /// LIQUID | POWDER | TABLET | INJECTABLE | TOPICAL | OTHER
+  formulation            String
+  /// ML | L | MG | G | KG | TABLET | CAPSULE | DOSE | VIAL | BOTTLE | PACK
+  baseUnit               String
+  lowStockThresholdUnits Int?
+  currentStockUnits      Int      @default(0)
+  storageInstructions    String?
+  supplierRef            String?
+  description            String?
+  isActive               Boolean  @default(true)
+  createdById            Int?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  createdBy              User?                     @relation("MedicationCreatedBy", fields: [createdById], references: [id])
+  batches                MedicationBatch[]
+  movements              MedicationStockMovement[]
+  treatments             Treatment[]
+  withdrawalRestrictions WithdrawalRestriction[]
+
+  @@index([isActive, productType])
+}
+
+model MedicationBatch {
+  id                   Int      @id @default(autoincrement())
+  medicationId         Int
+  batchNumber          String
+  expiryDate           DateTime
+  initialQuantityUnits Int
+  currentQuantityUnits Int
+  supplierRef          String?
+  receivedDate         DateTime
+  isActive             Boolean  @default(true)
+  createdById          Int
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  medication               Medication                @relation(fields: [medicationId], references: [id])
+  createdBy                User                      @relation("MedicationBatchCreatedBy", fields: [createdById], references: [id])
+  movements                MedicationStockMovement[]
+  treatmentAdministrations TreatmentAdministration[]
+
+  @@unique([medicationId, batchNumber])
+  @@index([medicationId, expiryDate])
+  @@index([expiryDate])
+}
+
+model MedicationStockMovement {
+  id                 Int      @id @default(autoincrement())
+  medicationId       Int
+  batchId            Int?
+  /// STOCK_RECEIVED | TREATMENT_ISSUED | STOCK_ADJUSTMENT | STOCK_EXPIRED_WRITE_OFF | STOCK_REVERSAL
+  movementType       String
+  quantityDeltaUnits Int
+  balanceBeforeUnits Int
+  balanceAfterUnits  Int
+  displayQuantity    String?
+  displayUnit        String?
+  movementDate       DateTime
+  treatmentId        Int?
+  referenceNo        String?
+  idempotencyKey     String?  @unique
+  reason             String?
+  notes              String?
+  reversedMovementId Int?     @unique
+  recordedById       Int
+  createdAt          DateTime @default(now())
+
+  medication              Medication               @relation(fields: [medicationId], references: [id])
+  batch                   MedicationBatch?         @relation(fields: [batchId], references: [id])
+  treatment               Treatment?               @relation(fields: [treatmentId], references: [id])
+  recordedBy              User                     @relation("MedicationMovementRecordedBy", fields: [recordedById], references: [id])
+  reversedMovement        MedicationStockMovement? @relation("MedicationMovementReversal", fields: [reversedMovementId], references: [id])
+  reversedBy              MedicationStockMovement? @relation("MedicationMovementReversal")
+  treatmentAdministration TreatmentAdministration?
+
+  @@index([medicationId, movementDate])
+  @@index([batchId, movementDate])
+  @@index([treatmentId])
+}
+
+model Treatment {
+  id                   Int       @id @default(autoincrement())
+  reference            String    @unique
+  flockId              Int
+  houseId              Int
+  incidentId           Int?
+  consultationId       Int?
+  medicationId         Int
+  reason               String
+  vetInstructionSource String
+  prescribingVet       String?
+  startDate            DateTime
+  endDate              DateTime?
+  dosageInstructions   String
+  administrationMethod String
+  frequency            String
+  responsibleUserId    Int
+  /// PLANNED | ACTIVE | COMPLETED | DISCONTINUED
+  status               String    @default("ACTIVE")
+  statusReason         String?
+  notes                String?
+  recordedById         Int
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  flock           Flock                     @relation(fields: [flockId], references: [id])
+  house           House                     @relation(fields: [houseId], references: [id])
+  incident        HealthIncident?           @relation(fields: [incidentId], references: [id])
+  consultation    VeterinaryConsultation?   @relation(fields: [consultationId], references: [id])
+  medication      Medication                @relation(fields: [medicationId], references: [id])
+  responsibleUser User                      @relation("TreatmentResponsibleUser", fields: [responsibleUserId], references: [id])
+  recordedBy      User                      @relation("TreatmentRecordedBy", fields: [recordedById], references: [id])
+  administrations TreatmentAdministration[]
+  stockMovements  MedicationStockMovement[]
+  withdrawals     WithdrawalRestriction[]
+
+  @@index([flockId, status])
+  @@index([medicationId, startDate])
+  @@index([incidentId])
+}
+
+model TreatmentAdministration {
+  id                   Int      @id @default(autoincrement())
+  treatmentId          Int
+  /// ADMINISTERED (actual medication administration to birds only)
+  eventType            String
+  eventDate            DateTime
+  birdsAdministered    Int?
+  administrationMethod String?
+  quantityIssuedUnits  Int?
+  displayQuantity      String?
+  displayUnit          String?
+  batchId              Int?
+  stockMovementId      Int?     @unique
+  idempotencyKey       String?  @unique
+  detail               String
+  notes                String?
+  administeredById     Int?
+  recordedById         Int
+  createdAt            DateTime @default(now())
+
+  treatment      Treatment                @relation(fields: [treatmentId], references: [id])
+  batch          MedicationBatch?         @relation(fields: [batchId], references: [id])
+  stockMovement  MedicationStockMovement? @relation(fields: [stockMovementId], references: [id])
+  administeredBy         User?                    @relation("TreatmentAdministeredBy", fields: [administeredById], references: [id])
+  recordedBy             User                     @relation("TreatmentAdminRecordedBy", fields: [recordedById], references: [id])
+  withdrawalRestrictions WithdrawalRestriction[]
+
+  @@index([treatmentId, eventDate])
+}
+
+model WithdrawalRestriction {
+  id                      Int       @id @default(autoincrement())
+  flockId                 Int
+  treatmentId             Int?
+  administrationId        Int?
+  medicationId            Int
+  /// EGG | MEAT
+  restrictionType         String
+  instructionSource       String
+  prescribingVet          String?
+  startDate               DateTime
+  lastAdministrationDate  DateTime
+  eggWithdrawalDays       Int       @default(0)
+  meatWithdrawalDays      Int       @default(0)
+  eggRestrictionEndDate   DateTime?
+  meatRestrictionEndDate  DateTime?
+  vetInstructions         String?
+  responsibleUserId       Int
+  /// ACTIVE | CLEARED | SUPERSEDED
+  status                  String    @default("ACTIVE")
+  supersedesRestrictionId Int?      @unique
+  amendmentReason         String?
+  clearedAt               DateTime?
+  clearedById             Int?
+  clearanceReason         String?
+  clearanceEvidenceSource String?
+  notes                   String?
+  recordedById            Int
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  flock                 Flock                    @relation(fields: [flockId], references: [id], onDelete: Restrict)
+  treatment             Treatment?               @relation(fields: [treatmentId], references: [id], onDelete: Restrict)
+  administration        TreatmentAdministration? @relation(fields: [administrationId], references: [id], onDelete: Restrict)
+  medication            Medication               @relation(fields: [medicationId], references: [id], onDelete: Restrict)
+  responsibleUser       User                     @relation("WithdrawalResponsibleUser", fields: [responsibleUserId], references: [id], onDelete: Restrict)
+  recordedBy            User                     @relation("WithdrawalRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+  clearedBy             User?                    @relation("WithdrawalClearedBy", fields: [clearedById], references: [id], onDelete: Restrict)
+  supersedesRestriction WithdrawalRestriction?   @relation("WithdrawalAmendment", fields: [supersedesRestrictionId], references: [id], onDelete: Restrict)
+  supersededBy          WithdrawalRestriction?   @relation("WithdrawalAmendment")
+
+  @@index([flockId, status])
+  @@index([flockId, restrictionType, status])
+  @@index([administrationId])
+  @@index([eggRestrictionEndDate])
+  @@index([meatRestrictionEndDate])
 }

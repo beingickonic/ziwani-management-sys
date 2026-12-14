@@ -12,6 +12,26 @@ export const app = createApp();
 export const PASSWORD = 'Correct-horse-9';
 
 export async function resetDb() {
+  await prisma.withdrawalRestriction.updateMany({ data: { supersedesRestrictionId: null } });
+  await prisma.withdrawalRestriction.deleteMany();
+  await prisma.treatmentAdministration.deleteMany();
+  await prisma.medicationStockMovement.deleteMany();
+  await prisma.treatment.deleteMany();
+  await prisma.medicationBatch.deleteMany();
+  await prisma.medication.deleteMany();
+  await prisma.vaccinationRecord.deleteMany();
+  await prisma.vaccinationSchedule.deleteMany();
+  await prisma.vaccine.deleteMany();
+  await prisma.veterinaryConsultation.deleteMany();
+  await prisma.healthObservation.deleteMany();
+  await prisma.healthIncident.deleteMany();
+  await prisma.feedStockMovement.deleteMany();
+  await prisma.feedType.deleteMany();
+  await prisma.eggCollection.deleteMany();
+  await prisma.eggPackagingUnit.deleteMany();
+  await prisma.flockEvent.deleteMany();
+  await prisma.flock.deleteMany();
+  await prisma.house.deleteMany();
   await prisma.notification.deleteMany();
   await prisma.auditLog.deleteMany();
   await prisma.loginAttempt.deleteMany();

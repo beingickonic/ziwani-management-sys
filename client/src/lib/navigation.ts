@@ -38,7 +38,8 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Farm',
     items: [
       { label: 'Today', to: '/today', icon: LayoutDashboard, roles: STAFF },
-      { label: 'Flocks and houses', to: '/flocks', icon: Warehouse, roles: STAFF },
+      { label: 'Houses', to: '/houses', icon: Warehouse, roles: STAFF },
+      { label: 'Flocks', to: '/flocks', icon: Bird, roles: STAFF },
       { label: 'Eggs', to: '/eggs', icon: Egg, roles: STAFF },
       { label: 'Feed', to: '/feed', icon: Wheat, roles: STAFF },
       { label: 'Health', to: '/health', icon: HeartPulse, roles: STAFF },

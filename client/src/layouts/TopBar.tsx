@@ -21,7 +21,9 @@ const ROLE_LABEL: Record<AuthUser['role'], string> = {
 export function TopBar({ user }: { user: AuthUser }) {
   const { pathname } = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const title = flatNav(user.role).find((i) => i.to === pathname)?.label ?? 'Ziwani Management';
+  const title =
+    flatNav(user.role).find((i) => pathname === i.to || (i.to !== '/today' && pathname.startsWith(`${i.to}/`)))?.label ??
+    'Ziwani Management';
 
   const notifications = useQuery({
     queryKey: ['notifications'],
