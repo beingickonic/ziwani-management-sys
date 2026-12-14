@@ -1,0 +1,77 @@
+[
+  {
+    "name": "houses empty state renders cleanly",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "manager registers house via UI",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "house detail page renders overview and empty states",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "manager edits house capacity via UI",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "manager changes house status to maintenance",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "no horizontal scroll: houses @1024",
+    "ok": true,
+    "extra": "(scrollWidth 1024, viewport 1024)"
+  },
+  {
+    "name": "no horizontal scroll: house-detail @1024",
+    "ok": true,
+    "extra": "(scrollWidth 1024, viewport 1024)"
+  },
+  {
+    "name": "no horizontal scroll: houses @768",
+    "ok": true,
+    "extra": "(scrollWidth 768, viewport 768)"
+  },
+  {
+    "name": "no horizontal scroll: house-detail @768",
+    "ok": true,
+    "extra": "(scrollWidth 768, viewport 768)"
+  },
+  {
+    "name": "no horizontal scroll: houses @390",
+    "ok": true,
+    "extra": "(scrollWidth 390, viewport 390)"
+  },
+  {
+    "name": "no horizontal scroll: house-detail @390",
+    "ok": true,
+    "extra": "(scrollWidth 390, viewport 390)"
+  },
+  {
+    "name": "no horizontal scroll: houses @360",
+    "ok": true,
+    "extra": "(scrollWidth 360, viewport 360)"
+  },
+  {
+    "name": "no horizontal scroll: house-detail @360",
+    "ok": true,
+    "extra": "(scrollWidth 360, viewport 360)"
+  },
+  {
+    "name": "worker can view /houses without Add house button",
+    "ok": true,
+    "extra": ""
+  },
+  {
+    "name": "worker sees /houses/1 read-only without Edit button",
+    "ok": true,
+    "extra": ""
+  }
+]

@@ -14,21 +14,23 @@ Ziwani Management replaces paper clipboards and scattered farm notebooks with on
 
 ---
 
-## Core Modules (Current Status)
+## Core Modules (`v1.0.0-dev`)
 
-### Live in Phase 1
+### Live Modules
 - **Public Landing Page (`/`):** Responsive marketing page with navigation, feature overview, role summary, and links to sign in or register as a customer. Uses placeholder media and optional `VITE_CONTACT_*` environment variables until verified farm assets are supplied.
 - **Authentication & Security (`/login`, `/register`, `/api/auth/*`):**
   - Cookie-based JWT sessions (`ziwani_session`, `HttpOnly`, `SameSite=Lax`, `Secure` in production) with stateless HMAC-SHA256 anti-CSRF protection (`X-CSRF-Token`).
-  - `bcryptjs` password hashing, 5-attempt failed-login lockout (`LOGIN_LOCK_MINUTES`), rate limiting, and immediate session revocation via `User.tokenVersion` on logout and password reset.
+  - `bcryptjs` password hashing, 5-attempt failed-login lockout (`LOGIN_LOCK_MINUTES`), rate limiting, and immediate session revocation via `User.tokenVersion` on logout, role/status change, and password reset.
   - Self-service customer registration (`PENDING` status until approved by an administrator).
-- **Users & Customer Approvals (`/users`, `/api/users/*`):** `ADMIN`-only view to review, approve, or reject pending customer registrations, plus admin password reset API.
-- **Today Dashboard (`/today`):** Daily farm overview (summary strip, "Needs attention" list, responsive house board, 14-day egg production line chart, 7-day income vs. expenses bar chart, and interactive `RecordEggsModal` / `RecordWeightModal`). **Note:** Currently backed by clearly labelled demonstration data (`client/src/lib/mockToday.ts`) until Phase 2–4 backend endpoints are implemented.
-- **Health Check (`/api/health`):** Verifies API and SQLite database connectivity.
+- **Users, Audit Logs & Notifications (`/users`, `/api/users/*`, `/api/audit-logs`, `/api/notifications`):** `ADMIN`-only user directory, staff account creation, role/status management, customer approval/rejection, password reset, read-only audit log viewer, and user-scoped notification drawer.
+- **Today & Health Operations Dashboard (`/today`, `/api/dashboard/*`):** Role-aware live dashboard for `ADMIN`, `MANAGER`, and `WORKER` (read-only) backed by `GET /api/dashboard/admin`, `GET /api/dashboard/farm-overview`, and `GET /api/dashboard/health-operations`.
+- **Houses & Flocks (`/houses`, `/flocks`, `/api/houses/*`, `/api/flocks/*`):** Poultry house registry and capacity occupancy tracking, flock placements, whole-flock transfers, closures, and atomic population lifecycle (`MORTALITY`, `ADDITION`, `ADJUSTMENT`) with append-only `FlockEvent` history.
+- **Eggs & Daily Records (`/eggs`, `/api/eggs/*`):** Daily egg collection with grade reconciliation, configurable packaging unit conversions, duplicate prevention, laying-rate calculation, and population snapshots.
+- **Feed Management (`/feed`, `/api/feed/*`):** Feed types, integer-gram stock ledger, receipts, flock/house issuances, adjustments, reversals, idempotency, and ledger balance reconciliation.
+- **Poultry Health, Vaccinations, Medications, Treatments & Withdrawals (`/health`, `/api/poultry-health/*`):** Health incidents and clinical observations (with atomic mortality linkage), veterinary consultations (`vetContact` masked for `WORKER`), vaccine catalogue/schedules/records and manual reminder sync, medication batch inventory and reconciliation, treatment plans vs. atomic stock-deducted administrations, and independent `EGG`/`MEAT` withdrawal restrictions with authoritative eligibility checks.
 
-### Planned / Placeholder Routes (Phase 2+)
+### Planned / Placeholder Routes (Future Phases)
 The role-aware application shell, navigation, and route guards are live, while the following module pages currently render `"This module is not built yet."`:
-- **Farm Operations:** Flocks and houses (`/flocks`), Eggs (`/eggs`), Feed (`/feed`), Health (`/health`)
 - **Money & Procurement:** Finance (`/finance`), Suppliers (`/suppliers`)
 - **Sales & Delivery:** Customers (`/customers`), Orders (`/orders`), Deliveries (`/deliveries`), Driver portal (`/driver`), Customer home (`/home`)
 - **Insights:** Reports (`/reports`)
