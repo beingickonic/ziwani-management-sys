@@ -1,7 +1,14 @@
 import { Route, Routes } from 'react-router-dom';
 import { AppLayout } from '../layouts/AppLayout';
 import { DriverPage } from '../pages/DriverPage';
+import { EggsPage } from '../pages/EggsPage';
+import { FeedPage } from '../pages/FeedPage';
+import { FlockDetailPage } from '../pages/FlockDetailPage';
+import { FlocksPage } from '../pages/FlocksPage';
+import { HealthPage } from '../pages/HealthPage';
 import { HomePage } from '../pages/HomePage';
+import { HouseDetailPage } from '../pages/HouseDetailPage';
+import { HousesPage } from '../pages/HousesPage';
 import { LandingPage } from '../pages/LandingPage';
 import { LoginPage } from '../pages/LoginPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
@@ -24,10 +31,13 @@ export function App() {
         <Route element={<AppLayout />}>
           <Route element={<RequireRole roles={['ADMIN', 'MANAGER', 'WORKER']} />}>
             <Route path="/today" element={<TodayPage />} />
-            <Route path="/flocks" element={<PlaceholderPage title="Flocks and houses" />} />
-            <Route path="/eggs" element={<PlaceholderPage title="Eggs" />} />
-            <Route path="/feed" element={<PlaceholderPage title="Feed" />} />
-            <Route path="/health" element={<PlaceholderPage title="Health" />} />
+            <Route path="/houses" element={<HousesPage />} />
+            <Route path="/houses/:id" element={<HouseDetailPage />} />
+            <Route path="/flocks" element={<FlocksPage />} />
+            <Route path="/flocks/:id" element={<FlockDetailPage />} />
+            <Route path="/eggs" element={<EggsPage />} />
+            <Route path="/feed" element={<FeedPage />} />
+            <Route path="/health" element={<HealthPage />} />
           </Route>
           <Route element={<RequireRole roles={['ADMIN', 'MANAGER']} />}>
             <Route path="/finance" element={<PlaceholderPage title="Finance" />} />

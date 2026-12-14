@@ -1,4 +1,29 @@
-import type { Role, UserStatus } from './constants';
+import type {
+  EggGrade,
+  FeedMovementType,
+  FlockEventType,
+  FlockPurpose,
+  FlockStatus,
+  FollowUpStatus,
+  HealthIncidentStatus,
+  HealthSeverity,
+  HouseStatus,
+  HouseType,
+  MedicationBaseUnit,
+  MedicationFormulation,
+  MedicationMovementType,
+  MedicationProductType,
+  PoultryType,
+  Role,
+  TreatmentEventType,
+  TreatmentStatus,
+  UserStatus,
+  VaccinationScheduleStatus,
+  VaccineAdminMethod,
+  VaccineTargetType,
+  WithdrawalRestrictionType,
+  WithdrawalStatus,
+} from './constants';
 
 export interface AuthUser {
   id: number;
@@ -107,4 +132,816 @@ export interface ApiError {
   error: string;
   /** ISO time when a locked account unlocks. */
   lockedUntil?: string;
+}
+
+export interface HouseItem {
+  id: number;
+  code: string;
+  name: string;
+  description: string | null;
+  section: string | null;
+  houseType: HouseType;
+  capacity: number;
+  status: HouseStatus;
+  currentOccupancy: number;
+  availableCapacity: number;
+  activeFlockCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FlockItem {
+  id: number;
+  reference: string;
+  name: string;
+  poultryType: PoultryType;
+  breed: string | null;
+  purpose: FlockPurpose | null;
+  initialPopulation: number;
+  currentPopulation: number;
+  arrivalDate: string;
+  sourceName: string | null;
+  houseId: number;
+  houseCode: string;
+  houseName: string;
+  status: FlockStatus;
+  closedAt: string | null;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FlockEventItem {
+  id: number;
+  flockId: number;
+  flockReference: string;
+  eventType: FlockEventType;
+  quantityDelta: number;
+  populationBefore: number;
+  populationAfter: number;
+  fromHouseId: number | null;
+  fromHouseCode: string | null;
+  toHouseId: number | null;
+  toHouseCode: string | null;
+  eventDate: string;
+  reason: string | null;
+  notes: string | null;
+  recordedById: number;
+  recordedByName: string;
+  createdAt: string;
+}
+
+export interface FlockOverview {
+  totalHouses: number;
+  activeHouses: number;
+  inactiveHouses: number;
+  maintenanceHouses: number;
+  activeFlocks: number;
+  currentBirdPopulation: number;
+  houseOccupancy: Array<{
+    houseId: number;
+    code: string;
+    name: string;
+    status: HouseStatus;
+    capacity: number;
+    occupancy: number;
+  }>;
+  flocksByType: Array<{
+    poultryType: PoultryType;
+    flockCount: number;
+    birdCount: number;
+  }>;
+  recentEvents: FlockEventItem[];
+}
+
+export interface OperationalAlert {
+  id: string;
+  severity: 'warning' | 'info';
+  category: 'CAPACITY' | 'HOUSE_STATUS' | 'POPULATION';
+  title: string;
+  message: string;
+  entityType: 'House' | 'Flock';
+  entityId: number;
+}
+
+export interface FarmOverview {
+  generatedAt: string;
+  periodDays: number;
+  nearCapacityThresholdPct: number;
+  houses: {
+    total: number;
+    active: number;
+    inactive: number;
+    maintenance: number;
+    occupiedHouses: number;
+    totalCapacity: number;
+    occupiedCapacity: number;
+    availableCapacity: number;
+  };
+  flocks: {
+    active: number;
+    completed: number;
+    closed: number;
+    activeInitialPopulation: number;
+    currentBirdPopulation: number;
+    byType: Array<{ poultryType: PoultryType; flockCount: number; birdCount: number }>;
+    byHouse: Array<{ houseId: number; houseCode: string; houseName: string; flockCount: number; birdCount: number }>;
+  };
+  population: {
+    mortality: number;
+    additions: number;
+    adjustmentsNet: number;
+    transfers: number;
+    timeline: Array<{ date: string; mortality: number; additions: number; adjustmentsNet: number }>;
+  };
+  houseOccupancy: Array<{
+    houseId: number;
+    code: string;
+    name: string;
+    status: HouseStatus;
+    capacity: number;
+    currentOccupancy: number;
+    availableCapacity: number;
+    occupancyPercent: number;
+    activeFlockCount: number;
+  }>;
+  activeFlockList: Array<{
+    id: number;
+    reference: string;
+    name: string;
+    poultryType: PoultryType;
+    currentPopulation: number;
+    houseId: number;
+    houseCode: string;
+    houseName: string;
+    status: FlockStatus;
+  }>;
+  alerts: OperationalAlert[];
+  recentEvents: FlockEventItem[];
+}
+
+export interface EggPackagingUnitItem {
+  id: number;
+  code: string;
+  name: string;
+  eggsPerUnit: number;
+  isDefault: boolean;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EggCollectionItem {
+  id: number;
+  collectionDate: string;
+  flockId: number;
+  flockReference: string;
+  flockName: string;
+  poultryType: PoultryType;
+  purpose: FlockPurpose | null;
+  houseId: number;
+  houseCode: string;
+  houseName: string;
+  normalEggs: number;
+  smallEggs: number;
+  crackedEggs: number;
+  damagedEggs: number;
+  totalEggs: number;
+  liveBirdsAtCollection: number;
+  layingRatePct: number | null;
+  notes: string | null;
+  recordedById: number;
+  recordedByName: string;
+  updatedById: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EggGradeTotals {
+  totalEggs: number;
+  normalEggs: number;
+  smallEggs: number;
+  crackedEggs: number;
+  damagedEggs: number;
+}
+
+export interface EggSummary {
+  generatedAt: string;
+  periodDays: number;
+  today: EggGradeTotals & { date: string; collectionsCount: number };
+  weekly: EggGradeTotals;
+  monthly: EggGradeTotals;
+  period: EggGradeTotals & {
+    collectionsCount: number;
+    averageDailyEggs: number;
+    layingRatePct: number | null;
+  };
+  byHouse: Array<{
+    houseId: number;
+    houseCode: string;
+    houseName: string;
+    totalEggs: number;
+    collectionsCount: number;
+  }>;
+  byFlock: Array<{
+    flockId: number;
+    flockReference: string;
+    flockName: string;
+    poultryType: PoultryType;
+    totalEggs: number;
+    liveBirds: number;
+    layingRatePct: number | null;
+    collectionsCount: number;
+  }>;
+  trend: Array<EggGradeTotals & { date: string }>;
+  recentCollections: EggCollectionItem[];
+}
+
+export interface FeedTypeItem {
+  id: number;
+  code: string;
+  name: string;
+  description: string | null;
+  poultryCategory: HouseType | null;
+  lowStockThresholdGrams: number | null;
+  currentStockGrams: number;
+  isLowStock: boolean;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FeedStockMovementItem {
+  id: number;
+  feedTypeId: number;
+  feedTypeCode: string;
+  feedTypeName: string;
+  movementType: FeedMovementType;
+  quantityDeltaGrams: number;
+  balanceBeforeGrams: number;
+  balanceAfterGrams: number;
+  movementDate: string;
+  flockId: number | null;
+  flockReference: string | null;
+  flockName: string | null;
+  houseId: number | null;
+  houseCode: string | null;
+  houseName: string | null;
+  referenceNo: string | null;
+  idempotencyKey: string | null;
+  sourceRef: string | null;
+  reason: string | null;
+  notes: string | null;
+  reversedMovementId: number | null;
+  isReversed: boolean;
+  recordedById: number;
+  recordedByName: string;
+  createdAt: string;
+}
+
+export interface FeedSummary {
+  generatedAt: string;
+  periodDays: number;
+  totalStockGrams: number;
+  activeFeedTypes: number;
+  lowStockAlerts: Array<{
+    feedTypeId: number;
+    code: string;
+    name: string;
+    currentStockGrams: number;
+    lowStockThresholdGrams: number;
+  }>;
+  todayConsumedGrams: number;
+  weeklyConsumedGrams: number;
+  monthlyConsumedGrams: number;
+  periodConsumedGrams: number;
+  byFeedType: Array<{
+    feedTypeId: number;
+    code: string;
+    name: string;
+    currentStockGrams: number;
+    consumedGrams: number;
+    receivedGrams: number;
+    isLowStock: boolean;
+    isActive: boolean;
+  }>;
+  byFlock: Array<{
+    flockId: number;
+    flockReference: string;
+    flockName: string;
+    consumedGrams: number;
+    issuesCount: number;
+  }>;
+  byHouse: Array<{
+    houseId: number;
+    houseCode: string;
+    houseName: string;
+    consumedGrams: number;
+    issuesCount: number;
+  }>;
+  trend: Array<{ date: string; consumedGrams: number; receivedGrams: number }>;
+  recentMovements: FeedStockMovementItem[];
+}
+
+export interface HealthIncidentItem {
+  id: number;
+  reference: string;
+  flockId: number;
+  flockReference: string;
+  flockName: string;
+  houseId: number;
+  houseCode: string;
+  houseName: string;
+  incidentDate: string;
+  title: string;
+  observedSymptoms: string;
+  suspectedCondition: string | null;
+  confirmedDiagnosis: string | null;
+  severity: HealthSeverity;
+  status: HealthIncidentStatus;
+  affectedCount: number | null;
+  followUpDate: string | null;
+  followUpStatus: FollowUpStatus;
+  resolutionNotes: string | null;
+  resolvedAt: string | null;
+  recordedById: number;
+  recordedByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HealthObservationItem {
+  id: number;
+  incidentId: number;
+  incidentReference?: string;
+  incidentTitle?: string;
+  flockId?: number;
+  flockReference?: string;
+  observationDate: string;
+  observedSymptoms: string;
+  flockCondition: string;
+  severity: HealthSeverity;
+  affectedCount: number | null;
+  deceasedCount: number;
+  flockEventId: number | null;
+  notes: string | null;
+  recordedById: number;
+  recordedByName: string;
+  createdAt: string;
+}
+
+export interface VeterinaryConsultationItem {
+  id: number;
+  flockId: number;
+  flockReference?: string;
+  flockName?: string;
+  houseId: number | null;
+  houseCode?: string | null;
+  incidentId: number | null;
+  incidentReference?: string | null;
+  consultationDate: string;
+  vetName: string;
+  vetLicenseOrClinic: string | null;
+  vetContact: string | null;
+  diagnosis: string | null;
+  recommendations: string;
+  followUpDate: string | null;
+  notes: string | null;
+  recordedById: number;
+  recordedByName: string;
+  createdAt: string;
+}
+
+export interface HealthIncidentDetail {
+  incident: HealthIncidentItem;
+  observations: HealthObservationItem[];
+  consultations: VeterinaryConsultationItem[];
+}
+
+export interface PoultryHealthSummary {
+  generatedAt: string;
+  periodDays: number;
+  openIncidentsCount: number;
+  monitoringIncidentsCount: number;
+  resolvedIncidentsCount: number;
+  criticalHighIncidentsCount: number;
+  pendingFollowUpsCount: number;
+  mortalityInPeriod: number;
+  recentIncidents: HealthIncidentItem[];
+  recentObservations: HealthObservationItem[];
+  upcomingFollowUps: Array<{
+    type: 'INCIDENT' | 'CONSULTATION';
+    id: number;
+    reference: string;
+    flockId: number;
+    flockReference: string;
+    followUpDate: string;
+    label: string;
+  }>;
+}
+
+export interface VaccineItem {
+  id: number;
+  code: string;
+  name: string;
+  description: string | null;
+  targetPoultryType: VaccineTargetType;
+  diseasePrevented: string;
+  administrationMethod: VaccineAdminMethod;
+  manufacturer: string | null;
+  formulation: string | null;
+  storageInstructions: string | null;
+  referenceDoc: string | null;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface VaccinationScheduleItem {
+  id: number;
+  scheduleName: string | null;
+  flockId: number;
+  flockReference?: string;
+  flockName?: string;
+  vaccineId: number;
+  vaccineCode?: string;
+  vaccineName?: string;
+  scheduledDate: string;
+  effectiveDate: string;
+  isOverdue: boolean;
+  recommendedAgeDays: number | null;
+  recommendedStage: string | null;
+  veterinaryGuidanceSource: string;
+  vetInstructions: string | null;
+  assignedToId: number | null;
+  assignedToName?: string | null;
+  status: VaccinationScheduleStatus;
+  postponedToDate: string | null;
+  statusReason: string | null;
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface VaccinationRecordItem {
+  id: number;
+  scheduleId: number | null;
+  flockId: number;
+  flockReference?: string;
+  flockName?: string;
+  houseId: number;
+  houseCode?: string;
+  vaccineId: number;
+  vaccineCode?: string;
+  vaccineName?: string;
+  administeredDate: string;
+  birdsCovered: number;
+  birdsMissed: number;
+  administrationMethod: VaccineAdminMethod;
+  batchNumber: string;
+  expiryDate: string;
+  administeredById: number;
+  administeredByName?: string;
+  veterinaryProfessional: string | null;
+  dosageInstructions: string | null;
+  idempotencyKey: string | null;
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface VaccinationSummary {
+  generatedAt: string;
+  upcomingCount: number;
+  overdueCount: number;
+  postponedCount: number;
+  completedRecentCount: number;
+  upcomingSchedules: VaccinationScheduleItem[];
+  overdueSchedules: VaccinationScheduleItem[];
+  postponedSchedules: VaccinationScheduleItem[];
+  recentRecords: VaccinationRecordItem[];
+}
+
+export interface MedicationItem {
+  id: number;
+  code: string;
+  name: string;
+  activeIngredient: string;
+  productType: MedicationProductType;
+  manufacturer: string | null;
+  formulation: MedicationFormulation;
+  baseUnit: MedicationBaseUnit;
+  lowStockThresholdUnits: number | null;
+  currentStockUnits: number;
+  usableStockUnits: number;
+  isLowStock: boolean;
+  expiredBatchCount: number;
+  nearExpiryBatchCount: number;
+  availableBatchCount: number;
+  storageInstructions: string | null;
+  supplierRef: string | null;
+  description: string | null;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export type MedicationBatchStatus = 'AVAILABLE' | 'NEAR_EXPIRY' | 'EXPIRED' | 'DEPLETED';
+
+export interface MedicationBatchItem {
+  id: number;
+  medicationId: number;
+  medicationCode?: string;
+  medicationName?: string;
+  baseUnit?: MedicationBaseUnit;
+  batchNumber: string;
+  expiryDate: string;
+  initialQuantityUnits: number;
+  currentQuantityUnits: number;
+  supplierRef: string | null;
+  receivedDate: string;
+  batchStatus: MedicationBatchStatus;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface MedicationStockMovementItem {
+  id: number;
+  medicationId: number;
+  medicationCode?: string;
+  medicationName?: string;
+  baseUnit?: MedicationBaseUnit;
+  batchId: number | null;
+  batchNumber?: string | null;
+  movementType: MedicationMovementType;
+  quantityDeltaUnits: number;
+  balanceBeforeUnits: number;
+  balanceAfterUnits: number;
+  displayQuantity: string | null;
+  displayUnit: string | null;
+  movementDate: string;
+  treatmentId: number | null;
+  referenceNo: string | null;
+  idempotencyKey: string | null;
+  reason: string | null;
+  notes: string | null;
+  reversedMovementId: number | null;
+  isReversed?: boolean;
+  recordedById: number;
+  recordedByName?: string;
+  createdAt: string;
+}
+
+export interface MedicationReconciliationMismatch {
+  medicationId: number;
+  medicationCode: string;
+  medicationName: string;
+  batchId: number | null;
+  batchNumber: string | null;
+  storedBalanceUnits: number;
+  ledgerBalanceUnits: number;
+  differenceUnits: number;
+  status: 'MISMATCH';
+}
+
+export interface MedicationReconciliationReport {
+  checkedAt: string;
+  ok: boolean;
+  checkedMedications: number;
+  checkedBatches: number;
+  mismatches: MedicationReconciliationMismatch[];
+}
+
+export interface MedicationInventorySummary {
+  generatedAt: string;
+  nearExpiryDays: number;
+  activeMedicationsCount: number;
+  availableBatchesCount: number;
+  lowStockMedicationsCount: number;
+  expiredBatchesCount: number;
+  nearExpiryBatchesCount: number;
+  lowStockAlerts: Array<{
+    medicationId: number;
+    code: string;
+    name: string;
+    baseUnit: MedicationBaseUnit;
+    usableStockUnits: number;
+    lowStockThresholdUnits: number;
+  }>;
+  expiryAlerts: Array<{
+    batchId: number;
+    medicationId: number;
+    medicationCode: string;
+    medicationName: string;
+    batchNumber: string;
+    expiryDate: string;
+    currentQuantityUnits: number;
+    baseUnit: MedicationBaseUnit;
+    status: 'EXPIRED' | 'NEAR_EXPIRY';
+  }>;
+  recentMovements: MedicationStockMovementItem[];
+}
+
+export interface TreatmentItem {
+  id: number;
+  reference: string;
+  flockId: number;
+  flockReference: string;
+  flockName: string;
+  houseId: number;
+  houseCode: string;
+  houseName: string;
+  incidentId: number | null;
+  incidentReference: string | null;
+  incidentTitle: string | null;
+  consultationId: number | null;
+  consultationVetName: string | null;
+  medicationId: number;
+  medicationCode: string;
+  medicationName: string;
+  medicationBaseUnit: MedicationBaseUnit;
+  reason: string;
+  vetInstructionSource: string;
+  prescribingVet: string | null;
+  startDate: string;
+  endDate: string | null;
+  dosageInstructions: string;
+  administrationMethod: string;
+  frequency: string;
+  responsibleUserId: number;
+  responsibleUserName: string;
+  status: TreatmentStatus;
+  statusReason: string | null;
+  notes: string | null;
+  recordedById: number;
+  recordedByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TreatmentAdministrationItem {
+  id: number;
+  treatmentId: number;
+  eventType: TreatmentEventType;
+  eventDate: string;
+  birdsAdministered: number | null;
+  administrationMethod: string | null;
+  quantityIssuedUnits: number | null;
+  displayQuantity: string | null;
+  displayUnit: string | null;
+  batchId: number | null;
+  batchNumber: string | null;
+  batchExpiryDate: string | null;
+  medicationCode: string;
+  medicationName: string;
+  medicationBaseUnit: MedicationBaseUnit;
+  stockMovementId: number | null;
+  idempotencyKey: string | null;
+  detail: string;
+  notes: string | null;
+  administeredById: number | null;
+  administeredByName: string | null;
+  recordedById: number;
+  recordedByName: string;
+  createdAt: string;
+}
+
+export interface TreatmentLifecycleEventItem {
+  id: number;
+  action: string;
+  detail: string | null;
+  actorName: string;
+  createdAt: string;
+}
+
+export interface TreatmentDetail {
+  treatment: TreatmentItem;
+  events: TreatmentLifecycleEventItem[];
+  administrations: TreatmentAdministrationItem[];
+}
+
+export interface TreatmentListQuery {
+  search?: string;
+  flockId?: number;
+  medicationId?: number;
+  incidentId?: number;
+  status?: TreatmentStatus;
+  from?: string;
+  to?: string;
+  sortBy?: 'startDate' | 'createdAt' | 'reference' | 'status';
+  sortDir?: 'asc' | 'desc';
+  page: number;
+  pageSize: number;
+}
+
+export interface WithdrawalRestrictionItem {
+  id: number;
+  flockId: number;
+  flockReference: string;
+  flockName: string;
+  treatmentId: number | null;
+  treatmentReference: string | null;
+  administrationId: number | null;
+  administrationDate: string | null;
+  medicationId: number;
+  medicationCode: string;
+  medicationName: string;
+  restrictionType: WithdrawalRestrictionType;
+  withdrawalDays: number;
+  restrictionEndDate: string | null;
+  instructionSource: string;
+  prescribingVet: string | null;
+  startDate: string;
+  lastAdministrationDate: string;
+  eggWithdrawalDays: number;
+  meatWithdrawalDays: number;
+  eggRestrictionEndDate: string | null;
+  meatRestrictionEndDate: string | null;
+  vetInstructions: string | null;
+  responsibleUserId: number;
+  responsibleUserName: string;
+  status: WithdrawalStatus;
+  supersedesRestrictionId: number | null;
+  amendmentReason: string | null;
+  clearedAt: string | null;
+  clearedById: number | null;
+  clearedByName: string | null;
+  clearanceReason: string | null;
+  clearanceEvidenceSource: string | null;
+  notes: string | null;
+  recordedById: number;
+  recordedByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WithdrawalEligibilityResult {
+  eligible: boolean;
+  flockId: number;
+  flockReference: string;
+  restrictionType: WithdrawalRestrictionType;
+  checkDate: string;
+  blockingRestrictions: WithdrawalRestrictionItem[];
+  explanation: string;
+}
+
+export interface WithdrawalListQuery {
+  flockId?: number;
+  treatmentId?: number;
+  administrationId?: number;
+  medicationId?: number;
+  restrictionType?: WithdrawalRestrictionType;
+  status?: WithdrawalStatus;
+  activeOnDate?: string;
+  page: number;
+  pageSize: number;
+}
+
+export interface TreatmentAdministrationSummaryItem extends TreatmentAdministrationItem {
+  treatmentReference: string;
+  flockId: number;
+  flockReference: string;
+  houseCode: string;
+}
+
+export interface TreatmentSummary {
+  generatedAt: string;
+  periodDays: number;
+  plannedCount: number;
+  activeCount: number;
+  completedCount: number;
+  discontinuedCount: number;
+  overdueCount: number;
+  administrationsInPeriodCount: number;
+  upcomingTreatments: TreatmentItem[];
+  overdueTreatments: TreatmentItem[];
+  recentAdministrations: TreatmentAdministrationSummaryItem[];
+}
+
+export interface WithdrawalSummaryItem extends WithdrawalRestrictionItem {
+  nextEligibleDate: string | null;
+}
+
+export interface WithdrawalSummary {
+  generatedAt: string;
+  referenceDate: string;
+  expiringSoonDays: number;
+  activeEggCount: number;
+  activeMeatCount: number;
+  expiringSoonCount: number;
+  expiredStillActiveCount: number;
+  clearedRecentCount: number;
+  supersededRecentCount: number;
+  activeEggRestrictions: WithdrawalSummaryItem[];
+  activeMeatRestrictions: WithdrawalSummaryItem[];
+  expiringSoonRestrictions: WithdrawalSummaryItem[];
+  expiredStillActiveRestrictions: WithdrawalSummaryItem[];
+}
+
+export interface HealthOperationsDashboardSummary {
+  generatedAt: string;
+  periodDays: number;
+  nearExpiryDays: number;
+  expiringSoonDays: number;
+  health: PoultryHealthSummary;
+  vaccinations: VaccinationSummary;
+  medications: MedicationInventorySummary;
+  treatments: TreatmentSummary;
+  withdrawals: WithdrawalSummary;
 }
