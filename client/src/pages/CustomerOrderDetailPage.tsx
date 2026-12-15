@@ -13,16 +13,24 @@ import { ApiError } from '../lib/api';
 import { formatDate, formatDateTime } from '../lib/format';
 import { ordersService } from '../services/orders';
 
-const TIMELINE_STEPS: { key: string; label: string }[] = [
+const DELIVERY_TIMELINE_STEPS: { key: string; label: string }[] = [
   { key: 'REQUESTED', label: 'Requested' },
   { key: 'CONFIRMED', label: 'Confirmed' },
   { key: 'DISPATCHED', label: 'Dispatched' },
   { key: 'DELIVERED', label: 'Delivered' },
 ];
 
-function getTimelineIndex(status: OrderStatus): number {
+const PICKUP_TIMELINE_STEPS: { key: string; label: string }[] = [
+  { key: 'REQUESTED', label: 'Requested' },
+  { key: 'CONFIRMED', label: 'Confirmed' },
+  { key: 'DISPATCHED', label: 'Ready for collection' },
+  { key: 'DELIVERED', label: 'Collected' },
+];
+
+function getTimelineIndex(status: OrderStatus, isPickup: boolean): number {
   if (status === 'PENDING_PAYMENT') return 0;
-  if (status === 'CONFIRMED' || status === 'PREPARING' || status === 'READY_FOR_DISPATCH') return 1;
+  if (status === 'CONFIRMED' || status === 'PREPARING') return 1;
+  if (status === 'READY_FOR_DISPATCH') return isPickup ? 2 : 1;
   if (status === 'DISPATCHED') return 2;
   if (status === 'DELIVERED' || status === 'COMPLETED') return 3;
   return -1;
@@ -141,9 +149,11 @@ export function CustomerOrderDetailPage() {
   }
 
   const order = orderQuery.data;
-  const orderDisp = getCustomerOrderStatusDisplay(order.status);
+  const isPickup = order.fulfilmentMethod === 'FARM_COLLECTION';
+  const orderDisp = getCustomerOrderStatusDisplay(order.status, order.fulfilmentMethod);
   const payDisp = getCustomerPaymentStatusDisplay(order.paymentStatus, order.hasReportedPayment);
-  const timelineIdx = getTimelineIndex(order.status);
+  const timelineSteps = isPickup ? PICKUP_TIMELINE_STEPS : DELIVERY_TIMELINE_STEPS;
+  const timelineIdx = getTimelineIndex(order.status, isPickup);
 
   const hasPendingOrVerifiedPayment = order.payments.some(
     (p) => p.status === 'VERIFIED' || (p.status === 'PENDING' && Boolean(p.externalRef)),
@@ -263,10 +273,12 @@ export function CustomerOrderDetailPage() {
                 <dt className="text-ink-muted">Subtotal</dt>
                 <dd className="tabular-nums text-ink">{formatKsh(order.subtotalMinor)}</dd>
               </div>
-              {order.deliveryFeeMinor > 0 ? (
+              {order.fulfilmentMethod === 'FARM_DELIVERY' ? (
                 <div className="flex justify-between">
                   <dt className="text-ink-muted">Delivery fee</dt>
-                  <dd className="tabular-nums text-ink">{formatKsh(order.deliveryFeeMinor)}</dd>
+                  <dd className="tabular-nums text-ink">
+                    {order.deliveryFeeMinor === 0 ? 'Free' : formatKsh(order.deliveryFeeMinor)}
+                  </dd>
                 </div>
               ) : null}
               <div className="flex justify-between border-t border-border pt-xs font-bold">
@@ -289,6 +301,9 @@ export function CustomerOrderDetailPage() {
                 <div>
                   <dt className="text-label-sm text-ink-muted">Zone</dt>
                   <dd className="mt-xs text-ink">{order.deliveryZoneName}</dd>
+                  {order.deliveryZoneDescription ? (
+                    <dd className="mt-xs text-body-sm text-ink-muted">{order.deliveryZoneDescription}</dd>
+                  ) : null}
                 </div>
               ) : null}
               {order.deliveryAddress ? (
@@ -374,7 +389,7 @@ export function CustomerOrderDetailPage() {
         <Panel title="Order progress" className="p-lg">
           {timelineIdx >= 0 ? (
             <ol className="flex flex-col gap-md" aria-label="Order progress timeline">
-              {TIMELINE_STEPS.map((step, idx) => {
+              {timelineSteps.map((step, idx) => {
                 const isDone = idx <= timelineIdx;
                 const isCurrent = idx === timelineIdx;
                 return (

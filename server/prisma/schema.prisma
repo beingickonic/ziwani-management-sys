@@ -77,6 +77,8 @@ model User {
   refundsApproved            Refund[]                  @relation("RefundApprovedBy")
   deliveriesAssigned         Delivery[]                @relation("DeliveryAssignedBy")
   deliveriesDriven           Delivery[]                @relation("DeliveryDriver")
+  financeEntriesCreated      FinanceEntry[]            @relation("FinanceEntryCreatedBy")
+  financeEntriesVoided       FinanceEntry[]            @relation("FinanceEntryVoidedBy")
 
   @@index([role, status])
 }
@@ -1011,4 +1013,48 @@ model Delivery {
 
   @@index([driverId, status])
   @@index([status, scheduledDate])
+}
+
+// ─── Phase 5A: Finance ───────────────────────────────────────────────────────
+
+model FinanceCategory {
+  id        Int            @id @default(autoincrement())
+  name      String         @unique
+  /// INCOME | EXPENSE
+  type      String
+  isActive  Boolean        @default(true)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  entries   FinanceEntry[]
+
+  @@index([type, isActive])
+}
+
+model FinanceEntry {
+  id          Int             @id @default(autoincrement())
+  entryDate   DateTime
+  /// INCOME | EXPENSE
+  type        String
+  categoryId  Int
+  amountMinor Int
+  description String
+  /// Null for manual entries; validated in code against FINANCE_SOURCE_TYPES (ORDER_PAYMENT, etc.)
+  sourceType  String?
+  sourceId    Int?
+  createdById Int
+  voidedAt    DateTime?
+  voidedById  Int?
+  voidReason  String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  category    FinanceCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  createdBy   User            @relation("FinanceEntryCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  voidedBy    User?           @relation("FinanceEntryVoidedBy", fields: [voidedById], references: [id], onDelete: Restrict)
+
+  @@unique([sourceType, sourceId])
+  @@index([entryDate, type])
+  @@index([categoryId])
+  @@index([voidedAt])
 }

@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import {
   FEED_MOVEMENT_TYPES,
+  FINANCE_ENTRY_TYPES,
+  FINANCE_SOURCE_TYPES,
   FLOCK_CLOSED_STATUSES,
   FLOCK_POPULATION_EVENT_TYPES,
   FLOCK_PURPOSES,
@@ -1487,6 +1489,9 @@ export const orderListQuerySchema = z.object({
   status: z.enum(ORDER_STATUSES).optional(),
   paymentStatus: z.enum(PAYMENT_STATUSES).optional(),
   fulfilmentMethod: z.enum(FULFILMENT_METHODS).optional(),
+  paymentReported: z
+    .union([z.boolean(), z.enum(['true', 'false']).transform((v) => v === 'true')])
+    .optional(),
   search: z.string().trim().max(100).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
@@ -1504,9 +1509,51 @@ export const updateOrderStatusSchema = z
   .object({
     toStatus: z.enum(ORDER_STATUSES),
     reason: z.string().trim().max(300).optional().nullable(),
+    deliveryNote: z.string().trim().max(300).optional().nullable(),
+    refundArranged: z.boolean().optional(),
+    paymentOverride: z.boolean().optional(),
+    paymentOverrideReason: z.string().trim().max(300).optional().nullable(),
   })
   .strict();
 export type UpdateOrderStatusInput = z.infer<typeof updateOrderStatusSchema>;
+
+export const verifyOrderPaymentSchema = z
+  .object({
+    amountReceivedMinor: z.coerce
+      .number()
+      .int('Amount must be integer minor units')
+      .min(1)
+      .max(100_000_000)
+      .optional(),
+    notes: z.string().trim().max(300).optional().nullable(),
+  })
+  .strict();
+export type VerifyOrderPaymentInput = z.infer<typeof verifyOrderPaymentSchema>;
+
+export const rejectOrderPaymentSchema = z
+  .object({
+    reason: z
+      .string({ required_error: 'Enter a rejection reason' })
+      .trim()
+      .min(3, 'Enter at least 3 characters')
+      .max(300),
+  })
+  .strict();
+export type RejectOrderPaymentInput = z.infer<typeof rejectOrderPaymentSchema>;
+
+export const recordInPersonPaymentSchema = z
+  .object({
+    method: z.enum(['CASH', 'MPESA_MANUAL']),
+    amountMinor: z.coerce
+      .number()
+      .int('Amount must be integer minor units')
+      .min(1)
+      .max(100_000_000),
+    externalRef: z.string().trim().min(3).max(80).optional().nullable(),
+    idempotencyKey: productIdempotencyKeySchema,
+  })
+  .strict();
+export type RecordInPersonPaymentInput = z.infer<typeof recordInPersonPaymentSchema>;
 
 export const reportMpesaPaymentSchema = z
   .object({
@@ -1564,3 +1611,98 @@ export const failDeliverySchema = z
   })
   .strict();
 export type FailDeliveryInput = z.infer<typeof failDeliverySchema>;
+
+// ─── Phase 5A: Finance ───────────────────────────────────────────────────────
+
+export const financeEntryTypeSchema = z.enum(FINANCE_ENTRY_TYPES);
+export const financeSourceTypeSchema = z.enum(FINANCE_SOURCE_TYPES);
+
+export const createFinanceCategorySchema = z
+  .object({
+    name: z
+      .string({ required_error: 'Enter a category name' })
+      .trim()
+      .min(2, 'Category name must be at least 2 characters')
+      .max(80, 'Category name must be 80 characters or fewer'),
+    type: financeEntryTypeSchema,
+  })
+  .strict();
+export type CreateFinanceCategoryInput = z.infer<typeof createFinanceCategorySchema>;
+
+export const updateFinanceCategorySchema = z
+  .object({
+    name: z.string().trim().min(2).max(80).optional(),
+    type: financeEntryTypeSchema.optional(),
+    isActive: z.boolean().optional(),
+  })
+  .strict()
+  .refine((v) => Object.values(v).some((x) => x !== undefined), {
+    message: 'Provide at least one field to update.',
+  });
+export type UpdateFinanceCategoryInput = z.infer<typeof updateFinanceCategorySchema>;
+
+const financeAmountMinorSchema = z.coerce
+  .number({ required_error: 'Enter an amount' })
+  .int('Amount must be integer minor units')
+  .min(1, 'Amount must be greater than 0')
+  .max(10_000_000_000, 'Amount exceeds maximum limit');
+
+export const createFinanceEntrySchema = z
+  .object({
+    entryDate: isoDateStringSchema,
+    type: financeEntryTypeSchema,
+    categoryId: z.coerce.number().int().positive('Choose a category'),
+    amountMinor: financeAmountMinorSchema,
+    description: z
+      .string({ required_error: 'Enter a description' })
+      .trim()
+      .min(2, 'Description must be at least 2 characters')
+      .max(300, 'Description must be 300 characters or fewer'),
+  })
+  .strict();
+export type CreateFinanceEntryInput = z.infer<typeof createFinanceEntrySchema>;
+
+export const updateFinanceEntrySchema = z
+  .object({
+    entryDate: isoDateStringSchema.optional(),
+    categoryId: z.coerce.number().int().positive('Choose a category').optional(),
+    amountMinor: financeAmountMinorSchema.optional(),
+    description: z.string().trim().min(2).max(300).optional(),
+  })
+  .strict()
+  .refine((v) => Object.values(v).some((x) => x !== undefined), {
+    message: 'Provide at least one field to update.',
+  });
+export type UpdateFinanceEntryInput = z.infer<typeof updateFinanceEntrySchema>;
+
+export const voidFinanceEntrySchema = z
+  .object({
+    reason: z
+      .string({ required_error: 'Enter a void reason' })
+      .trim()
+      .min(3, 'Void reason must be at least 3 characters')
+      .max(300),
+  })
+  .strict();
+export type VoidFinanceEntryInput = z.infer<typeof voidFinanceEntrySchema>;
+
+export const financeEntryListQuerySchema = z.object({
+  from: isoDateStringSchema.optional(),
+  to: isoDateStringSchema.optional(),
+  type: financeEntryTypeSchema.optional(),
+  categoryId: z.coerce.number().int().positive().optional(),
+  source: z.enum(['ALL', 'MANUAL', ...FINANCE_SOURCE_TYPES]).default('ALL'),
+  includeVoided: z
+    .union([z.boolean(), z.enum(['true', 'false']).transform((v) => v === 'true')])
+    .default(true),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(200).default(50),
+});
+export type FinanceEntryListQuery = z.infer<typeof financeEntryListQuerySchema>;
+
+export const financeSummaryQuerySchema = z.object({
+  from: isoDateStringSchema.optional(),
+  to: isoDateStringSchema.optional(),
+  year: z.coerce.number().int().min(2000).max(2100).optional(),
+});
+export type FinanceSummaryQuery = z.infer<typeof financeSummaryQuerySchema>;

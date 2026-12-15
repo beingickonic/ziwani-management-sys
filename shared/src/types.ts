@@ -1181,8 +1181,11 @@ export interface OrderSummary {
 }
 
 export interface OrderDetail extends OrderSummary {
+  verifiedPaidMinor: number;
+  overpaidMinor: number;
   deliveryZoneId: number | null;
   deliveryZoneName: string | null;
+  deliveryZoneDescription: string | null;
   deliveryAddress: string | null;
   deliveryPhone: string | null;
   notes: string | null;
@@ -1191,4 +1194,62 @@ export interface OrderDetail extends OrderSummary {
   payments: PaymentTransactionItem[];
   refunds: RefundItem[];
   delivery: DeliveryItem | null;
+}
+
+export interface FinanceCategoryRecord {
+  id: number;
+  name: string;
+  type: import('./constants').FinanceEntryType;
+  isActive: boolean;
+  entryCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FinanceEntryRecord {
+  id: number;
+  entryDate: string;
+  nairobiDate: string;
+  type: import('./constants').FinanceEntryType;
+  categoryId: number;
+  categoryName: string;
+  amountMinor: number;
+  description: string;
+  sourceType: import('./constants').FinanceSourceType | null;
+  sourceId: number | null;
+  createdById: number;
+  createdByName: string;
+  voidedAt: string | null;
+  voidedById: number | null;
+  voidedByName: string | null;
+  voidReason: string | null;
+  orderCancelledRefundArranged: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FinanceCategorySummaryItem {
+  categoryId: number;
+  categoryName: string;
+  type: import('./constants').FinanceEntryType;
+  totalMinor: number;
+  entryCount: number;
+}
+
+export interface FinanceMonthlySummaryItem {
+  month: string;
+  incomeMinor: number;
+  expenseMinor: number;
+  netProfitMinor: number;
+}
+
+export interface FinanceSummaryResponse {
+  from: string;
+  to: string;
+  year: number;
+  totalIncomeMinor: number;
+  totalExpenseMinor: number;
+  netProfitMinor: number;
+  byCategory: FinanceCategorySummaryItem[];
+  monthlyByYear: FinanceMonthlySummaryItem[];
 }

@@ -5,7 +5,11 @@ import type {
   OrderListQuery,
   OrderSummary,
   PaginatedResult,
+  RecordInPersonPaymentInput,
+  RejectOrderPaymentInput,
   ReportMpesaPaymentInput,
+  UpdateOrderStatusInput,
+  VerifyOrderPaymentInput,
 } from '@ziwani/shared';
 import { api } from '../lib/api';
 
@@ -14,6 +18,7 @@ function toOrdersQuery(q: Partial<OrderListQuery>): string {
   if (q.status) params.set('status', q.status);
   if (q.paymentStatus) params.set('paymentStatus', q.paymentStatus);
   if (q.fulfilmentMethod) params.set('fulfilmentMethod', q.fulfilmentMethod);
+  if (q.paymentReported !== undefined) params.set('paymentReported', String(q.paymentReported));
   if (q.search) params.set('search', q.search);
   if (q.page) params.set('page', String(q.page));
   if (q.pageSize) params.set('pageSize', String(q.pageSize));
@@ -40,6 +45,31 @@ export const ordersService = {
     }).then((r) => r.order),
   reportPayment: (id: number, input: ReportMpesaPaymentInput) =>
     api<{ order: OrderDetail; deduplicated: boolean }>(`/api/orders/mine/${id}/report-payment`, {
+      method: 'POST',
+      body: input,
+    }),
+  // Internal (ADMIN, MANAGER, DISPATCHER)
+  listInternal: (query: Partial<OrderListQuery> = {}) =>
+    api<PaginatedResult<OrderSummary>>(`/api/orders${toOrdersQuery(query)}`),
+  getInternal: (id: number) =>
+    api<{ order: OrderDetail }>(`/api/orders/${id}`).then((r) => r.order),
+  transitionStatus: (id: number, input: UpdateOrderStatusInput) =>
+    api<{ order: OrderDetail }>(`/api/orders/${id}/status`, {
+      method: 'PATCH',
+      body: input,
+    }).then((r) => r.order),
+  verifyPayment: (id: number, paymentId: number, input: VerifyOrderPaymentInput = {}) =>
+    api<{ order: OrderDetail; deduplicated: boolean }>(`/api/orders/${id}/payments/${paymentId}/verify`, {
+      method: 'POST',
+      body: input,
+    }),
+  rejectPayment: (id: number, paymentId: number, input: RejectOrderPaymentInput) =>
+    api<{ order: OrderDetail }>(`/api/orders/${id}/payments/${paymentId}/reject`, {
+      method: 'POST',
+      body: input,
+    }).then((r) => r.order),
+  recordInPersonPayment: (id: number, input: RecordInPersonPaymentInput) =>
+    api<{ order: OrderDetail; deduplicated: boolean }>(`/api/orders/${id}/payments`, {
       method: 'POST',
       body: input,
     }),

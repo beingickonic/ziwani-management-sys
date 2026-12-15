@@ -136,7 +136,7 @@ export function HomePage() {
         ) : (
           <ul className="divide-y divide-border">
             {activeOrders.map((o) => {
-              const orderDisp = getCustomerOrderStatusDisplay(o.status);
+              const orderDisp = getCustomerOrderStatusDisplay(o.status, o.fulfilmentMethod);
               const payDisp = getCustomerPaymentStatusDisplay(o.paymentStatus, o.hasReportedPayment);
               return (
                 <li key={o.id} className="flex flex-col gap-sm p-lg sm:flex-row sm:items-center sm:justify-between">

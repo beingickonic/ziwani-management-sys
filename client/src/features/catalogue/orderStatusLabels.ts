@@ -1,4 +1,4 @@
-import type { OrderStatus, PaymentStatus } from '@ziwani/shared';
+import type { FulfilmentMethod, OrderStatus, PaymentStatus } from '@ziwani/shared';
 import type { StatusTone } from '../../components';
 
 export interface StatusDisplay {
@@ -21,7 +21,18 @@ export const ORDER_STATUS_DISPLAY: Record<OrderStatus, StatusDisplay> = {
   REFUNDED: { label: 'Refunded', tone: 'grey' },
 };
 
-export function getCustomerOrderStatusDisplay(status: OrderStatus): StatusDisplay {
+export function getCustomerOrderStatusDisplay(
+  status: OrderStatus,
+  fulfilmentMethod?: FulfilmentMethod,
+): StatusDisplay {
+  if (fulfilmentMethod === 'FARM_COLLECTION') {
+    if (status === 'READY_FOR_DISPATCH' || status === 'DISPATCHED') {
+      return { label: 'Ready for collection', tone: 'amber' };
+    }
+    if (status === 'DELIVERED' || status === 'COMPLETED') {
+      return { label: 'Collected', tone: 'green' };
+    }
+  }
   return ORDER_STATUS_DISPLAY[status];
 }
 

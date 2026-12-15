@@ -221,3 +221,22 @@ export type StockReservationStatus = (typeof STOCK_RESERVATION_STATUSES)[number]
 
 export const DELIVERY_STATUSES = ['PENDING', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED', 'FAILED'] as const;
 export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
+
+export const FINANCE_ENTRY_TYPES = ['INCOME', 'EXPENSE'] as const;
+export type FinanceEntryType = (typeof FINANCE_ENTRY_TYPES)[number];
+
+/** Code-level registry of allowed FinanceEntry.sourceType values (null = manual entry). */
+export const FINANCE_SOURCE_TYPES = ['ORDER_PAYMENT'] as const;
+export type FinanceSourceType = (typeof FINANCE_SOURCE_TYPES)[number];
+
+export const DEFAULT_FINANCE_CATEGORIES: readonly { name: string; type: FinanceEntryType }[] = [
+  { name: 'Product sales', type: 'INCOME' },
+  { name: 'Other income', type: 'INCOME' },
+  { name: 'Feed purchases', type: 'EXPENSE' },
+  { name: 'Medication and vaccines', type: 'EXPENSE' },
+  { name: 'Labour', type: 'EXPENSE' },
+  { name: 'Utilities', type: 'EXPENSE' },
+  { name: 'Transport and fuel', type: 'EXPENSE' },
+  { name: 'Equipment and repairs', type: 'EXPENSE' },
+  { name: 'Other expenses', type: 'EXPENSE' },
+];

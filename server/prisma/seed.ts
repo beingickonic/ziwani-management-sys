@@ -3,12 +3,14 @@ import { resolve } from 'node:path';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { emailSchema, passwordSchema } from '@ziwani/shared';
+import { ensureDefaultFinanceCategoriesInTx } from '../src/services/finance.service';
 
 loadDotenv({ path: resolve(import.meta.dirname, '../.env'), quiet: true });
 
 const prisma = new PrismaClient();
 
 async function main() {
+  await prisma.$transaction((tx) => ensureDefaultFinanceCategoriesInTx(tx));
   const existing = await prisma.user.count({ where: { role: 'ADMIN' } });
   if (existing > 0) {
     console.log('An administrator already exists. Nothing to do.');

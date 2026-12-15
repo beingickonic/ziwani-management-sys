@@ -353,8 +353,8 @@ describe('Phase 4C.2 Cart, Order Creation & Stock Reservation Backend', () => {
     expect((await c2.get(`/api/orders/mine/${codOrder.id}`)).status).toBe(404);
     expect((await c2.post(`/api/orders/mine/${codOrder.id}/cancel`).send({ reason: 'Not mine' })).status).toBe(404);
 
-    // WORKER read-only on /api/orders, denied on transitions
-    expect((await w.get('/api/orders')).status).toBe(200);
+    // WORKER denied (403) on all /api/orders endpoints in Phase 4C.4
+    expect((await w.get('/api/orders')).status).toBe(403);
     expect((await w.patch(`/api/orders/${codOrder.id}/status`).send({ toStatus: 'PREPARING' })).status).toBe(403);
 
     // ADMIN moves CONFIRMED -> PREPARING; DELIVERED/COMPLETED blocked in 4C.2; customer cannot self-cancel after PREPARING
@@ -629,7 +629,15 @@ describe('Phase 4C.2 Cart, Order Creation & Stock Reservation Backend', () => {
     await prisma.order.update({ where: { id: ord3.id }, data: { status: 'CONFIRMED' } });
     expect((await a.patch(`/api/orders/${ord3.id}/status`).send({ toStatus: 'PREPARING' })).status).toBe(200);
     expect((await c.post(`/api/orders/mine/${ord3.id}/cancel`).send({ reason: 'Too late' })).status).toBe(409);
-    expect((await a.patch(`/api/orders/${ord3.id}/status`).send({ toStatus: 'READY_FOR_DISPATCH' })).status).toBe(200);
+    expect(
+      (
+        await a.patch(`/api/orders/${ord3.id}/status`).send({
+          toStatus: 'READY_FOR_DISPATCH',
+          paymentOverride: true,
+          paymentOverrideReason: 'Cash on pickup approved',
+        })
+      ).status,
+    ).toBe(200);
     expect((await c.post(`/api/orders/mine/${ord3.id}/cancel`).send({ reason: 'Still too late' })).status).toBe(409);
 
     const mgrCancel = await m.patch(`/api/orders/${ord3.id}/status`).send({
@@ -962,5 +970,695 @@ describe('Phase 4C.3 Manual M-Pesa Payment Reporting & Cancellation Rules', () =
     expect(item.hasReportedPayment).toBe(true);
     expect(item.paymentStatus).toBe('UNPAID');
     expect(item.reservationExpiresAt).toBeTruthy();
+  });
+});
+
+describe('Phase 4C.4 Admin Order Handling & Manual Payment Verification', () => {
+  async function setup4c4Fixture() {
+    const admin = await makeUser({ role: 'ADMIN' });
+    const manager = await makeUser({ role: 'MANAGER' });
+    const dispatcher = await makeUser({ role: 'DISPATCHER' });
+    const worker = await makeUser({ role: 'WORKER' });
+    const cust = await makeUser({ role: 'CUSTOMER' });
+
+    const a = await signInAgent(admin.email);
+    const m = await signInAgent(manager.email);
+    const d = await signInAgent(dispatcher.email);
+    const w = await signInAgent(worker.email);
+    const c = await signInAgent(cust.email);
+
+    const zone = (await a.post('/api/delivery-zones').send({ name: 'Meru Town', feeMinor: 10000 })).body.zone;
+    const prod = (
+      await a.post('/api/products').send({
+        sku: 'ADMIN-4C4',
+        name: 'Broiler Pack',
+        category: 'POULTRY',
+        saleUnitLabel: 'Pack',
+        baseUnitType: 'BIRDS',
+        baseUnitsPerSaleUnit: 1,
+        unitPriceMinor: 45000,
+        isActive: true,
+        isCustomerVisible: true,
+      })
+    ).body.product;
+
+    await a.post(`/api/products/${prod.id}/allocations`).send({
+      movementType: 'ALLOCATE_IN',
+      quantityUnits: 20,
+      movementDate: '2026-12-15',
+      idempotencyKey: `alloc-4c4-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      reason: 'Stock',
+    });
+
+    return { a, m, d, w, c, cust, zone, prod };
+  }
+
+  it('lists orders with waiting-for-action priority, paymentReported filter, and search', async () => {
+    const { a, c, prod } = await setup4c4Fixture();
+
+    // Order 1: confirmed
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord1 = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'list-ord-1',
+      })
+    ).body.order;
+    await a.patch(`/api/orders/${ord1.id}/status`).send({ toStatus: 'CONFIRMED' });
+
+    // Order 2: requested + payment reported
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord2 = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'list-ord-2',
+      })
+    ).body.order;
+    await c.post(`/api/orders/mine/${ord2.id}/report-payment`).send({
+      transactionCode: 'REP1234567',
+      amountMinor: 45000,
+      idempotencyKey: 'list-rep-2',
+    });
+
+    const list = await a.get('/api/orders');
+    expect(list.status).toBe(200);
+    expect(list.body.items[0].id).toBe(ord2.id);
+
+    const reportedOnly = await a.get('/api/orders?paymentReported=true');
+    expect(reportedOnly.status).toBe(200);
+    expect(reportedOnly.body.items).toHaveLength(1);
+    expect(reportedOnly.body.items[0].id).toBe(ord2.id);
+  });
+
+  it('enforces WORKER 403 on all order endpoints', async () => {
+    const { w, c, prod } = await setup4c4Fixture();
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'worker-403-ord',
+      })
+    ).body.order;
+
+    expect((await w.get('/api/orders')).status).toBe(403);
+    expect((await w.get(`/api/orders/${ord.id}`)).status).toBe(403);
+    expect((await w.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'CONFIRMED' })).status).toBe(403);
+    expect((await w.post(`/api/orders/${ord.id}/payments`).send({ method: 'CASH', amountMinor: 45000, idempotencyKey: 'w-pay-1' })).status).toBe(403);
+    expect((await w.post(`/api/orders/${ord.id}/payments/1/verify`).send({})).status).toBe(403);
+    expect((await w.post(`/api/orders/${ord.id}/payments/1/reject`).send({ reason: 'No' })).status).toBe(403);
+  });
+
+  it('restricts DISPATCHER to Dispatched/Delivered + deliveryNote, masks M-Pesa codes, and blocks forbidden actions', async () => {
+    const { a, d, c, prod } = await setup4c4Fixture();
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'disp-ord-1',
+      })
+    ).body.order;
+    const rep = await c.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'DISP998877',
+      amountMinor: 45000,
+      idempotencyKey: 'disp-rep-1',
+    });
+    const payId = rep.body.order.payments[0].id;
+
+    // Dispatcher sees masked M-Pesa code
+    const dView = await d.get(`/api/orders/${ord.id}`);
+    expect(dView.status).toBe(200);
+    expect(dView.body.order.payments[0].externalRef).toBe('******8877');
+
+    // Forbidden actions for DISPATCHER -> 403 each
+    expect((await d.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'CONFIRMED' })).status).toBe(403);
+    expect((await d.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'CANCELLED', reason: 'Nope' })).status).toBe(403);
+    expect((await d.post(`/api/orders/${ord.id}/payments/${payId}/verify`).send({})).status).toBe(403);
+    expect((await d.post(`/api/orders/${ord.id}/payments/${payId}/reject`).send({ reason: 'No' })).status).toBe(403);
+    expect((await d.post(`/api/orders/${ord.id}/payments`).send({ method: 'CASH', amountMinor: 45000, idempotencyKey: 'disp-cash' })).status).toBe(403);
+
+    // Admin confirms and verifies payment; Dispatcher marks DISPATCHED with note and DELIVERED
+    await a.post(`/api/orders/${ord.id}/payments/${payId}/verify`).send({ amountReceivedMinor: 45000 });
+    await a.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'CONFIRMED' });
+    const dispRes = await d.patch(`/api/orders/${ord.id}/status`).send({
+      toStatus: 'DISPATCHED',
+      deliveryNote: 'Ready at farm gate',
+    });
+    expect(dispRes.status).toBe(200);
+    expect(dispRes.body.order.delivery.proofNotes).toBe('Ready at farm gate');
+
+    const delRes = await d.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'DELIVERED' });
+    expect(delRes.status).toBe(200);
+    expect(delRes.body.order.status).toBe('DELIVERED');
+  });
+
+  it('blocks DISPATCHER from confirming an order (403)', async () => {
+    const { d, c, prod } = await setup4c4Fixture();
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'disp-forbid-confirm',
+      })
+    ).body.order;
+    expect((await d.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'CONFIRMED' })).status).toBe(403);
+  });
+
+  it('blocks DISPATCHER from declining a pending order (403)', async () => {
+    const { d, c, prod } = await setup4c4Fixture();
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'disp-forbid-decline',
+      })
+    ).body.order;
+    expect(
+      (await d.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'CANCELLED', reason: 'Decline attempt' })).status,
+    ).toBe(403);
+  });
+
+  it('blocks DISPATCHER from cancelling a confirmed order (403)', async () => {
+    const { a, d, c, prod } = await setup4c4Fixture();
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'disp-forbid-cancel',
+      })
+    ).body.order;
+    await a.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'CONFIRMED' });
+    expect(
+      (await d.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'CANCELLED', reason: 'Cancel attempt' })).status,
+    ).toBe(403);
+  });
+
+  it('blocks DISPATCHER from verifying a reported payment (403)', async () => {
+    const { d, c, prod } = await setup4c4Fixture();
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'disp-forbid-verify',
+      })
+    ).body.order;
+    const rep = await c.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'DISP112233',
+      amountMinor: 45000,
+      idempotencyKey: 'disp-forbid-verify-rep',
+    });
+    const payId = rep.body.order.payments[0].id;
+    expect((await d.post(`/api/orders/${ord.id}/payments/${payId}/verify`).send({})).status).toBe(403);
+  });
+
+  it('blocks DISPATCHER from rejecting a reported payment (403)', async () => {
+    const { d, c, prod } = await setup4c4Fixture();
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'disp-forbid-reject',
+      })
+    ).body.order;
+    const rep = await c.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'DISP445566',
+      amountMinor: 45000,
+      idempotencyKey: 'disp-forbid-reject-rep',
+    });
+    const payId = rep.body.order.payments[0].id;
+    expect((await d.post(`/api/orders/${ord.id}/payments/${payId}/reject`).send({ reason: 'No' })).status).toBe(403);
+  });
+
+  it('blocks DISPATCHER from recording an in-person payment (403)', async () => {
+    const { d, c, prod } = await setup4c4Fixture();
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'disp-forbid-rec',
+      })
+    ).body.order;
+    expect(
+      (
+        await d
+          .post(`/api/orders/${ord.id}/payments`)
+          .send({ method: 'CASH', amountMinor: 45000, idempotencyKey: 'disp-forbid-rec-pay' })
+      ).status,
+    ).toBe(403);
+  });
+
+  it('blocks dispatch and handover for UNPAID orders (409)', async () => {
+    const { a, d, c, prod } = await setup4c4Fixture();
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'gate-unpaid-ord',
+      })
+    ).body.order;
+    await a.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'CONFIRMED' });
+
+    expect((await a.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'READY_FOR_DISPATCH' })).status).toBe(409);
+    expect((await d.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'DISPATCHED' })).status).toBe(409);
+  });
+
+  it('blocks dispatch and handover for PARTIALLY_PAID orders (409)', async () => {
+    const { a, d, c, prod } = await setup4c4Fixture();
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 2 }); // 90000
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'gate-part-ord',
+      })
+    ).body.order;
+    await a.post(`/api/orders/${ord.id}/payments`).send({
+      method: 'CASH',
+      amountMinor: 40000,
+      idempotencyKey: 'gate-part-pay',
+    });
+    await a.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'CONFIRMED' });
+
+    expect((await a.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'READY_FOR_DISPATCH' })).status).toBe(409);
+    expect((await d.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'DISPATCHED' })).status).toBe(409);
+  });
+
+  it('allows dispatch and handover for PAID orders', async () => {
+    const { a, d, c, prod } = await setup4c4Fixture();
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'gate-paid-ord',
+      })
+    ).body.order;
+    await a.post(`/api/orders/${ord.id}/payments`).send({
+      method: 'CASH',
+      amountMinor: 45000,
+      idempotencyKey: 'gate-paid-pay',
+    });
+    await a.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'CONFIRMED' });
+    expect((await a.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'READY_FOR_DISPATCH' })).status).toBe(200);
+    expect((await d.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'DELIVERED' })).status).toBe(200);
+  });
+
+  it('allows ADMIN and MANAGER to override payment-before-dispatch with a written reason and writes an audit log', async () => {
+    const { a, m, c, prod } = await setup4c4Fixture();
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'gate-override-ord',
+      })
+    ).body.order;
+    await a.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'CONFIRMED' });
+
+    // Missing reason -> 400
+    expect(
+      (
+        await a.patch(`/api/orders/${ord.id}/status`).send({
+          toStatus: 'DISPATCHED',
+          paymentOverride: true,
+        })
+      ).status,
+    ).toBe(400);
+
+    const ov1 = await a.patch(`/api/orders/${ord.id}/status`).send({
+      toStatus: 'DISPATCHED',
+      paymentOverride: true,
+      paymentOverrideReason: 'Approved credit customer',
+    });
+    expect(ov1.status).toBe(200);
+
+    const ov2 = await m.patch(`/api/orders/${ord.id}/status`).send({
+      toStatus: 'DELIVERED',
+      paymentOverride: true,
+      paymentOverrideReason: 'Manager approved collection on invoice',
+    });
+    expect(ov2.status).toBe(200);
+
+    const audits = await prisma.auditLog.findMany({
+      where: { entity: 'Order', entityId: String(ord.id), action: 'ORDER_DISPATCH_PAYMENT_OVERRIDE' },
+    });
+    expect(audits).toHaveLength(2);
+    expect(audits.some((x) => x.detail?.includes('Approved credit customer'))).toBe(true);
+  });
+
+  it('rejects payment-before-dispatch override for DISPATCHER (403)', async () => {
+    const { a, d, c, prod } = await setup4c4Fixture();
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'gate-disp-override-ord',
+      })
+    ).body.order;
+    await a.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'CONFIRMED' });
+
+    const res = await d.patch(`/api/orders/${ord.id}/status`).send({
+      toStatus: 'DISPATCHED',
+      paymentOverride: true,
+      paymentOverrideReason: 'Dispatcher trying to override',
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it('verifies partial payment using amountReceivedMinor and sets PARTIALLY_PAID', async () => {
+    const { a, c, prod } = await setup4c4Fixture();
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 2 }); // 90000
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'sep-part-ord',
+      })
+    ).body.order;
+    const rep = await c.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'SEPPART123',
+      amountMinor: 45000,
+      idempotencyKey: 'sep-part-rep',
+    });
+    const payId = rep.body.order.payments[0].id;
+    const ver = await a.post(`/api/orders/${ord.id}/payments/${payId}/verify`).send({ amountReceivedMinor: 40000 });
+    expect(ver.status).toBe(200);
+    expect(ver.body.order.paymentStatus).toBe('PARTIALLY_PAID');
+    expect(ver.body.order.verifiedPaidMinor).toBe(40000);
+    expect(ver.body.order.overpaidMinor).toBe(0);
+  });
+
+  it('verifies exact payment using amountReceivedMinor, sets PAID, and writes masked audits and notifications', async () => {
+    const { a, c, cust, prod } = await setup4c4Fixture();
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 }); // 45000
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'sep-exact-ord',
+      })
+    ).body.order;
+    const rep = await c.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'SEPEXACT99',
+      amountMinor: 45000,
+      idempotencyKey: 'sep-exact-rep',
+    });
+    const payId = rep.body.order.payments[0].id;
+    const ver = await a.post(`/api/orders/${ord.id}/payments/${payId}/verify`).send({ amountReceivedMinor: 45000 });
+    expect(ver.status).toBe(200);
+    expect(ver.body.order.paymentStatus).toBe('PAID');
+    expect(ver.body.order.verifiedPaidMinor).toBe(45000);
+    expect(ver.body.order.overpaidMinor).toBe(0);
+
+    const audits = await prisma.auditLog.findMany({ where: { entity: 'Order', entityId: String(ord.id) } });
+    expect(audits.some((x) => x.action === 'PAYMENT_VERIFIED' && x.detail?.includes('******CT99'))).toBe(true);
+    expect(audits.every((x) => !x.detail?.includes('SEPEXACT99'))).toBe(true);
+
+    const notifs = await prisma.notification.findMany({ where: { userId: cust.user.id } });
+    expect(notifs.some((n) => n.type === 'PAYMENT_VERIFIED')).toBe(true);
+    expect(notifs.every((n) => !(n.body ?? '').includes('SEPEXACT99'))).toBe(true);
+  });
+
+  it('records overpayment as PAID with overpaidMinor greater than zero', async () => {
+    const { a, c, prod } = await setup4c4Fixture();
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 }); // 45000
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'sep-over-ord',
+      })
+    ).body.order;
+    const over = await a.post(`/api/orders/${ord.id}/payments`).send({
+      method: 'CASH',
+      amountMinor: 55000,
+      idempotencyKey: 'sep-over-cash',
+    });
+    expect(over.status).toBe(201);
+    expect(over.body.order.paymentStatus).toBe('PAID');
+    expect(over.body.order.verifiedPaidMinor).toBe(55000);
+    expect(over.body.order.overpaidMinor).toBe(10000);
+  });
+
+  it('handles concurrent parallel payment verification idempotently with one effect', async () => {
+    const { a, m, c, prod } = await setup4c4Fixture();
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'sep-conc-ord',
+      })
+    ).body.order;
+    const rep = await c.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'SEPCONC777',
+      amountMinor: 45000,
+      idempotencyKey: 'sep-conc-rep',
+    });
+    const payId = rep.body.order.payments[0].id;
+
+    const [v1, v2] = await Promise.all([
+      a.post(`/api/orders/${ord.id}/payments/${payId}/verify`).send({ amountReceivedMinor: 45000 }),
+      m.post(`/api/orders/${ord.id}/payments/${payId}/verify`).send({ amountReceivedMinor: 45000 }),
+    ]);
+    expect(v1.status).toBe(200);
+    expect(v2.status).toBe(200);
+    expect(v1.body.deduplicated !== v2.body.deduplicated).toBe(true);
+    const paidRows = await prisma.paymentTransaction.findMany({ where: { orderId: ord.id, status: 'VERIFIED' } });
+    expect(paidRows).toHaveLength(1);
+  });
+
+  it('verifies partial, exact, and over payments with amountReceivedMinor, concurrent idempotency, and masked notifications/audits', async () => {
+    const { a, m, c, cust, prod } = await setup4c4Fixture();
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 2 }); // total 90000
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'pay-multi-ord',
+      })
+    ).body.order;
+
+    // Report 1: customer reports 45000, admin verifies 40000 -> PARTIALLY_PAID
+    const r1 = await c.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'PART112233',
+      amountMinor: 45000,
+      idempotencyKey: 'pay-part-1',
+    });
+    const p1Id = r1.body.order.payments[0].id;
+
+    // Concurrent parallel verify requests -> one effect, both succeed
+    const [v1a, v1b] = await Promise.all([
+      a.post(`/api/orders/${ord.id}/payments/${p1Id}/verify`).send({ amountReceivedMinor: 40000 }),
+      m.post(`/api/orders/${ord.id}/payments/${p1Id}/verify`).send({ amountReceivedMinor: 40000 }),
+    ]);
+    expect(v1a.status).toBe(200);
+    expect(v1b.status).toBe(200);
+    const verifiedOrder1 = v1a.body.deduplicated ? v1b.body.order : v1a.body.order;
+    expect(verifiedOrder1.paymentStatus).toBe('PARTIALLY_PAID');
+    expect(verifiedOrder1.verifiedPaidMinor).toBe(40000);
+    expect(verifiedOrder1.overpaidMinor).toBe(0);
+
+    // Report 2: exact remaining 50000 -> PAID
+    const r2 = await c.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'EXAC445566',
+      amountMinor: 50000,
+      idempotencyKey: 'pay-exact-2',
+    });
+    const p2Id = r2.body.order.payments.find((p: { externalRef: string }) => p.externalRef === 'EXAC445566').id;
+    const v2 = await a.post(`/api/orders/${ord.id}/payments/${p2Id}/verify`).send({ amountReceivedMinor: 50000 });
+    expect(v2.status).toBe(200);
+    expect(v2.body.order.paymentStatus).toBe('PAID');
+    expect(v2.body.order.verifiedPaidMinor).toBe(90000);
+    expect(v2.body.order.overpaidMinor).toBe(0);
+
+    // Overpayment via in-person payment -> PAID + overpaidMinor > 0
+    const over = await a.post(`/api/orders/${ord.id}/payments`).send({
+      method: 'CASH',
+      amountMinor: 10000,
+      idempotencyKey: 'pay-over-cash',
+    });
+    expect(over.status).toBe(201);
+    expect(over.body.order.paymentStatus).toBe('PAID');
+    expect(over.body.order.verifiedPaidMinor).toBe(100000);
+    expect(over.body.order.overpaidMinor).toBe(10000);
+
+    // Audit & notifications never expose full M-Pesa code
+    const audits = await prisma.auditLog.findMany({ where: { entity: 'Order', entityId: String(ord.id) } });
+    expect(audits.some((x) => x.action === 'PAYMENT_VERIFIED' && x.detail?.includes('******2233'))).toBe(true);
+    expect(audits.every((x) => !x.detail?.includes('PART112233') && !x.detail?.includes('EXAC445566'))).toBe(true);
+
+    const notifs = await prisma.notification.findMany({ where: { userId: cust.user.id } });
+    expect(notifs.some((n) => n.type === 'PAYMENT_VERIFIED')).toBe(true);
+    expect(notifs.every((n) => !(n.body ?? '').includes('PART112233') && !(n.body ?? '').includes('EXAC445566'))).toBe(true);
+  });
+
+  it('rejects reported payment with reason and blocks verifying/recording on EXPIRED or CANCELLED orders with 409', async () => {
+    const { a, c, prod } = await setup4c4Fixture();
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'rej-exp-ord',
+      })
+    ).body.order;
+    const rep = await c.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'REJ1234567',
+      amountMinor: 45000,
+      idempotencyKey: 'rej-rep-1',
+    });
+    const payId = rep.body.order.payments[0].id;
+
+    const rej = await a.post(`/api/orders/${ord.id}/payments/${payId}/reject`).send({
+      reason: 'Code not found in M-Pesa statement',
+    });
+    expect(rej.status).toBe(200);
+    expect(rej.body.order.payments[0].status).toBe('FAILED');
+    expect(rej.body.order.paymentStatus).toBe('UNPAID');
+
+    // Expire order -> verify & record return 409 "Order expired. Contact the customer."
+    await prisma.order.update({ where: { id: ord.id }, data: { status: 'EXPIRED' } });
+    const vExp = await a.post(`/api/orders/${ord.id}/payments/${payId}/verify`).send({});
+    expect(vExp.status).toBe(409);
+    expect(vExp.body.error).toBe('Order expired. Contact the customer.');
+
+    const rExp = await a.post(`/api/orders/${ord.id}/payments`).send({
+      method: 'CASH',
+      amountMinor: 45000,
+      idempotencyKey: 'exp-cash-1',
+    });
+    expect(rExp.status).toBe(409);
+    expect(rExp.body.error).toBe('Order expired. Contact the customer.');
+  });
+
+  it('requires refundArranged when declining order with verified payment, and consumes stock once on DELIVERED for both pickup and delivery', async () => {
+    const { a, c, zone, prod } = await setup4c4Fixture();
+
+    // 1) Order with verified payment cannot be cancelled without refundArranged
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 2 });
+    const ordPaid = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'refund-req-ord',
+      })
+    ).body.order;
+    await a.post(`/api/orders/${ordPaid.id}/payments`).send({
+      method: 'CASH',
+      amountMinor: 90000,
+      idempotencyKey: 'refund-req-pay',
+    });
+
+    expect(
+      (
+        await a.patch(`/api/orders/${ordPaid.id}/status`).send({
+          toStatus: 'CANCELLED',
+          reason: 'Customer asked to cancel',
+        })
+      ).status,
+    ).toBe(400);
+
+    const cancelOk = await a.patch(`/api/orders/${ordPaid.id}/status`).send({
+      toStatus: 'CANCELLED',
+      reason: 'Customer asked to cancel',
+      refundArranged: true,
+    });
+    expect(cancelOk.status).toBe(200);
+    expect(cancelOk.body.order.payments).toHaveLength(1);
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: prod.id } })).reservedUnits).toBe(0);
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: prod.id } })).availableUnits).toBe(20);
+
+    // 2) Delivery & Pickup fulfilment both consume reserved stock exactly once at DELIVERED
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 3 });
+    const ordDeliv = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_DELIVERY',
+        paymentMethod: 'MPESA_MANUAL',
+        deliveryZoneId: zone.id,
+        deliveryAddress: 'Meru Road',
+        deliveryPhone: '+254700111222',
+        idempotencyKey: 'fulfil-deliv-ord',
+      })
+    ).body.order;
+    await a.post(`/api/orders/${ordDeliv.id}/payments`).send({
+      method: 'CASH',
+      amountMinor: ordDeliv.totalMinor,
+      idempotencyKey: 'fulfil-deliv-pay',
+    });
+    await a.patch(`/api/orders/${ordDeliv.id}/status`).send({ toStatus: 'CONFIRMED' });
+    await a.patch(`/api/orders/${ordDeliv.id}/status`).send({ toStatus: 'DISPATCHED' });
+    const delivered = await a.patch(`/api/orders/${ordDeliv.id}/status`).send({ toStatus: 'DELIVERED' });
+    expect(delivered.status).toBe(200);
+
+    const afterProd = await prisma.product.findUniqueOrThrow({ where: { id: prod.id } });
+    expect(afterProd.availableUnits).toBe(17);
+    expect(afterProd.reservedUnits).toBe(0);
+
+    // Repeating DELIVERED or cancelling afterward is blocked (409) and does not consume/release twice
+    expect((await a.patch(`/api/orders/${ordDeliv.id}/status`).send({ toStatus: 'DELIVERED' })).status).toBe(409);
+    expect(
+      (
+        await a.patch(`/api/orders/${ordDeliv.id}/status`).send({
+          toStatus: 'CANCELLED',
+          reason: 'Too late',
+        })
+      ).status,
+    ).toBe(409);
+    const stillProd = await prisma.product.findUniqueOrThrow({ where: { id: prod.id } });
+    expect(stillProd.availableUnits).toBe(17);
+    expect(stillProd.reservedUnits).toBe(0);
+  });
+
+  it('prevents repeating DELIVERED or cancelling after DELIVERED from consuming or releasing stock a second time', async () => {
+    const { a, c, prod } = await setup4c4Fixture();
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 2 });
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: 'repeat-deliv-ord',
+      })
+    ).body.order;
+    await a.post(`/api/orders/${ord.id}/payments`).send({
+      method: 'CASH',
+      amountMinor: ord.totalMinor,
+      idempotencyKey: 'repeat-deliv-pay',
+    });
+    await a.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'CONFIRMED' });
+    await a.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'READY_FOR_DISPATCH' });
+    expect((await a.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'DELIVERED' })).status).toBe(200);
+
+    const midProd = await prisma.product.findUniqueOrThrow({ where: { id: prod.id } });
+    expect(midProd.availableUnits).toBe(18);
+    expect(midProd.reservedUnits).toBe(0);
+
+    expect((await a.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'DELIVERED' })).status).toBe(409);
+    expect(
+      (
+        await a.patch(`/api/orders/${ord.id}/status`).send({
+          toStatus: 'CANCELLED',
+          reason: 'Post delivery cancel',
+          refundArranged: true,
+        })
+      ).status,
+    ).toBe(409);
+
+    const endProd = await prisma.product.findUniqueOrThrow({ where: { id: prod.id } });
+    expect(endProd.availableUnits).toBe(18);
+    expect(endProd.reservedUnits).toBe(0);
+    const movements = await prisma.productAllocationMovement.findMany({ where: { orderId: ord.id } });
+    expect(movements).toHaveLength(1);
   });
 });

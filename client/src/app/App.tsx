@@ -3,6 +3,7 @@ import { AppLayout } from '../layouts/AppLayout';
 import { DriverPage } from '../pages/DriverPage';
 import { EggsPage } from '../pages/EggsPage';
 import { FeedPage } from '../pages/FeedPage';
+import { FinancePage } from '../pages/FinancePage';
 import { FlockDetailPage } from '../pages/FlockDetailPage';
 import { FlocksPage } from '../pages/FlocksPage';
 import { HealthPage } from '../pages/HealthPage';
@@ -21,6 +22,8 @@ import { CustomerOrderDetailPage } from '../pages/CustomerOrderDetailPage';
 import { CustomerOrdersPage } from '../pages/CustomerOrdersPage';
 import { HouseDetailPage } from '../pages/HouseDetailPage';
 import { HousesPage } from '../pages/HousesPage';
+import { OrderDetailPage } from '../pages/OrderDetailPage';
+import { OrdersPage } from '../pages/OrdersPage';
 import { LandingPage } from '../pages/LandingPage';
 import { LoginPage } from '../pages/LoginPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
@@ -56,13 +59,14 @@ export function App() {
             <Route path="/products/:id" element={<ProductDetailPage />} />
           </Route>
           <Route element={<RequireRole roles={['ADMIN', 'MANAGER']} />}>
-            <Route path="/finance" element={<PlaceholderPage title="Finance" />} />
+            <Route path="/finance" element={<FinancePage />} />
             <Route path="/suppliers" element={<PlaceholderPage title="Suppliers" />} />
             <Route path="/customers" element={<PlaceholderPage title="Customers" />} />
             <Route path="/reports" element={<PlaceholderPage title="Reports" />} />
           </Route>
           <Route element={<RequireRole roles={['ADMIN', 'MANAGER', 'DISPATCHER']} />}>
-            <Route path="/orders" element={<PlaceholderPage title="Orders" />} />
+            <Route path="/orders" element={<OrdersPage />} />
+            <Route path="/orders/:id" element={<OrderDetailPage />} />
             <Route path="/deliveries" element={<PlaceholderPage title="Deliveries" />} />
           </Route>
           <Route element={<RequireRole roles={['ADMIN']} />}>

@@ -3,9 +3,12 @@ import {
   createDeliveryZoneSchema,
   createOrderSchema,
   orderListQuerySchema,
+  recordInPersonPaymentSchema,
+  rejectOrderPaymentSchema,
   reportMpesaPaymentSchema,
   updateDeliveryZoneSchema,
   updateOrderStatusSchema,
+  verifyOrderPaymentSchema,
 } from '@ziwani/shared';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -21,9 +24,12 @@ import {
   listCustomerOrders,
   listDeliveryZones,
   listInternalOrders,
+  recordInPersonOrderPayment,
+  rejectOrderPayment,
   reportCustomerMpesaPayment,
   transitionOrderStatus,
   updateDeliveryZone,
+  verifyOrderPayment,
 } from '../services/order.service';
 
 export const deliveryZonesRouter = Router();
@@ -128,7 +134,7 @@ ordersRouter.post(
 
 ordersRouter.get(
   '/',
-  requireRole('ADMIN', 'MANAGER', 'WORKER', 'DISPATCHER'),
+  requireRole('ADMIN', 'MANAGER', 'DISPATCHER'),
   asyncHandler(async (req, res) => {
     const query = orderListQuerySchema.parse(req.query);
     res.json(await listInternalOrders(query));
@@ -137,19 +143,56 @@ ordersRouter.get(
 
 ordersRouter.get(
   '/:id',
-  requireRole('ADMIN', 'MANAGER', 'WORKER', 'DISPATCHER'),
+  requireRole('ADMIN', 'MANAGER', 'DISPATCHER'),
   asyncHandler(async (req, res) => {
     const id = idParam.parse(req.params.id);
-    res.json({ order: await getInternalOrderById(id) });
+    const maskCodes = req.auth!.user.role === 'DISPATCHER';
+    res.json({ order: await getInternalOrderById(id, maskCodes) });
   }),
 );
 
 ordersRouter.patch(
   '/:id/status',
-  requireRole('ADMIN', 'MANAGER'),
+  requireRole('ADMIN', 'MANAGER', 'DISPATCHER'),
   asyncHandler(async (req, res) => {
     const id = idParam.parse(req.params.id);
     const input = updateOrderStatusSchema.parse(req.body);
-    res.json({ order: await transitionOrderStatus(id, input, req.auth!.user.id, req.ip) });
+    res.json({
+      order: await transitionOrderStatus(id, input, req.auth!.user.id, req.auth!.user.role, req.ip),
+    });
+  }),
+);
+
+ordersRouter.post(
+  '/:id/payments',
+  requireRole('ADMIN', 'MANAGER'),
+  asyncHandler(async (req, res) => {
+    const id = idParam.parse(req.params.id);
+    const input = recordInPersonPaymentSchema.parse(req.body);
+    const result = await recordInPersonOrderPayment(id, input, req.auth!.user.id, req.ip);
+    res.status(result.deduplicated ? 200 : 201).json(result);
+  }),
+);
+
+ordersRouter.post(
+  '/:id/payments/:paymentId/verify',
+  requireRole('ADMIN', 'MANAGER'),
+  asyncHandler(async (req, res) => {
+    const id = idParam.parse(req.params.id);
+    const paymentId = idParam.parse(req.params.paymentId);
+    const input = verifyOrderPaymentSchema.parse(req.body ?? {});
+    const result = await verifyOrderPayment(id, paymentId, input, req.auth!.user.id, req.ip);
+    res.json(result);
+  }),
+);
+
+ordersRouter.post(
+  '/:id/payments/:paymentId/reject',
+  requireRole('ADMIN', 'MANAGER'),
+  asyncHandler(async (req, res) => {
+    const id = idParam.parse(req.params.id);
+    const paymentId = idParam.parse(req.params.paymentId);
+    const input = rejectOrderPaymentSchema.parse(req.body);
+    res.json({ order: await rejectOrderPayment(id, paymentId, input, req.auth!.user.id, req.ip) });
   }),
 );

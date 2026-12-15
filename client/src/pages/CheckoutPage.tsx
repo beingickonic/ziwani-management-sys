@@ -95,6 +95,15 @@ export function CheckoutPage() {
               </p>
             ) : null}
 
+            {confirmedOrder.deliveryZoneName ? (
+              <div className="rounded-control border border-border bg-surface-subtle p-md text-body-sm">
+                <p className="font-semibold text-ink">Delivery zone: {confirmedOrder.deliveryZoneName}</p>
+                {confirmedOrder.deliveryZoneDescription ? (
+                  <p className="mt-xs text-ink-muted">{confirmedOrder.deliveryZoneDescription}</p>
+                ) : null}
+              </div>
+            ) : null}
+
             <MpesaPaymentInstructions subtext="After paying, enter the M-Pesa code from your confirmation message on your order." />
 
             <div className="flex flex-wrap gap-sm pt-sm">
@@ -259,15 +268,18 @@ export function CheckoutPage() {
                       { value: '', label: 'Select delivery zone' },
                       ...zones.map((z) => ({
                         value: String(z.id),
-                        label: `${z.name} (${formatKsh(z.feeMinor)})`,
+                        label: `${z.name} (${z.feeMinor === 0 ? 'Free' : formatKsh(z.feeMinor)})`,
                       })),
                     ]}
                     onChange={(e) => setDeliveryZoneId(e.target.value)}
                   />
+                  {selectedZone?.description ? (
+                    <p className="text-body-sm text-ink-muted">{selectedZone.description}</p>
+                  ) : null}
                   <TextField
-                    label="Delivery address or landmark"
+                    label="Delivery address, landmark or stage"
                     value={deliveryAddress}
-                    placeholder="Estate, road, or landmark"
+                    placeholder="Estate, road, landmark, or matatu/shuttle stage"
                     error={fieldErrors.deliveryAddress}
                     onChange={(e) => setDeliveryAddress(e.target.value)}
                   />
@@ -336,7 +348,9 @@ export function CheckoutPage() {
             {fulfilmentMethod === 'FARM_DELIVERY' ? (
               <div className="flex items-center justify-between gap-sm">
                 <dt className="text-ink-muted">Delivery fee</dt>
-                <dd className="font-semibold tabular-nums text-ink">{formatKsh(deliveryFeeMinor)}</dd>
+                <dd className="font-semibold tabular-nums text-ink">
+                  {deliveryFeeMinor === 0 ? 'Free' : formatKsh(deliveryFeeMinor)}
+                </dd>
               </div>
             ) : null}
             <div className="flex items-center justify-between gap-sm border-t border-border pt-md">

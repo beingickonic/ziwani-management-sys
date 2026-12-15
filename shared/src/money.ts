@@ -22,3 +22,27 @@ export function shillingsToMinor(shillings: number): number {
   if (!Number.isSafeInteger(shillings)) throw new RangeError('Shillings must be an integer');
   return shillings * MINOR_UNITS_PER_SHILLING;
 }
+
+/**
+ * Convert a KSh decimal string or number (e.g. "123.45", "19.995") to integer minor units,
+ * using exact decimal parsing and half-up rounding to avoid IEEE-754 drift.
+ */
+export function kshInputToMinor(input: string | number): number {
+  const raw = typeof input === 'number' ? String(input) : input.trim().replace(/,/g, '');
+  if (!/^-?\d+(?:\.\d+)?$/.test(raw)) {
+    throw new RangeError('Enter a valid KSh amount');
+  }
+  const negative = raw.startsWith('-');
+  const unsigned = negative ? raw.slice(1) : raw;
+  const [wholePart = '0', fracPart = ''] = unsigned.split('.');
+  const padded = `${fracPart}000`;
+  const centsTwo = Number(padded.slice(0, 2));
+  const thirdDigit = Number(padded[2] ?? '0');
+  const roundedCents = thirdDigit >= 5 ? centsTwo + 1 : centsTwo;
+  const minor = Number(wholePart) * MINOR_UNITS_PER_SHILLING + roundedCents;
+  const signed = negative ? -minor : minor;
+  if (!Number.isSafeInteger(signed)) {
+    throw new RangeError('Amount is too large');
+  }
+  return signed;
+}

@@ -59,10 +59,13 @@ const baseOrderDetail: OrderDetail = {
   subtotalMinor: 45000,
   deliveryFeeMinor: 20000,
   totalMinor: 65000,
+  verifiedPaidMinor: 0,
+  overpaidMinor: 0,
   reservationExpiresAt: '2099-12-16T12:00:00.000Z',
   createdAt: '2026-12-15T00:00:00.000Z',
   deliveryZoneId: 1,
   deliveryZoneName: 'Meru Town',
+  deliveryZoneDescription: 'Boda delivery to your door. Areas: CBD, Makutano.',
   deliveryAddress: 'Plot 5',
   deliveryPhone: '+254712345678',
   notes: null,
@@ -116,7 +119,10 @@ describe('Phase 4C.3 Checkout, Orders & Payment Reporting UI', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.spyOn(cartService, 'get').mockResolvedValue(sampleCart);
-    vi.spyOn(ordersService, 'listDeliveryZones').mockResolvedValue([sampleZone]);
+    vi.spyOn(ordersService, 'listDeliveryZones').mockResolvedValue([
+      sampleZone,
+      { id: 2, name: 'Farm Gate Free', description: 'Free pickup/drop near gate', feeMinor: 0, isActive: true, createdAt: '2026-12-15T00:00:00.000Z', updatedAt: '2026-12-15T00:00:00.000Z' },
+    ]);
   });
 
   it('displays 45000 minor units as KSh 450, validates checkout fields, and uses one idempotencyKey per attempt', async () => {
@@ -137,8 +143,12 @@ describe('Phase 4C.3 Checkout, Orders & Payment Reporting UI', () => {
     expect(screen.getByDisplayValue('+254712345678')).toBeInTheDocument();
     expect(checkoutSpy).not.toHaveBeenCalled();
 
+    await user.selectOptions(screen.getByLabelText('Delivery zone'), '2');
+    expect(screen.getByText('Free pickup/drop near gate')).toBeInTheDocument();
+    expect(screen.getByText('Free')).toBeInTheDocument();
+
     await user.selectOptions(screen.getByLabelText('Delivery zone'), '1');
-    await user.type(screen.getByLabelText('Delivery address or landmark'), 'Plot 5, Makutano');
+    await user.type(screen.getByLabelText('Delivery address, landmark or stage'), 'Plot 5, Makutano');
     await user.click(screen.getByRole('button', { name: 'Place order' }));
 
     await waitFor(() => expect(checkoutSpy).toHaveBeenCalledTimes(1));
@@ -149,6 +159,7 @@ describe('Phase 4C.3 Checkout, Orders & Payment Reporting UI', () => {
       deliveryAddress: 'Plot 5, Makutano',
     });
     expect(await screen.findByRole('heading', { name: 'Order placed' })).toBeInTheDocument();
+    expect(screen.getByText('Boda delivery to your door. Areas: CBD, Makutano.')).toBeInTheDocument();
     expect(screen.getByText('ZWN-20261215-TEST01')).toBeInTheDocument();
     expect(screen.getByText('Requested')).toBeInTheDocument();
     expect(screen.getByText(/^Pay by \d{2}\/\d{2}\/\d{4}/i)).toBeInTheDocument();
@@ -195,8 +206,8 @@ describe('Phase 4C.3 Checkout, Orders & Payment Reporting UI', () => {
 
     expect(await screen.findByText('Requested')).toBeInTheDocument();
     expect(screen.getByText('Confirmed')).toBeInTheDocument();
-    expect(screen.getByText('Dispatched')).toBeInTheDocument();
-    expect(screen.getByText('Delivered')).toBeInTheDocument();
+    expect(screen.getByText('Ready for collection')).toBeInTheDocument();
+    expect(screen.getByText('Collected')).toBeInTheDocument();
     expect(screen.getByText('Expired')).toBeInTheDocument();
     expect(screen.getByText('This order was not paid in time')).toBeInTheDocument();
     expect(screen.getByText('Cancelled')).toBeInTheDocument();

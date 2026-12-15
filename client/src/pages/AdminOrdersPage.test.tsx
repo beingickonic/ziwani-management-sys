@@ -1,0 +1,200 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { OrderDetail, OrderSummary, Role } from '@ziwani/shared';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ToastProvider } from '../components';
+import { ordersService } from '../services/orders';
+import { OrderDetailPage } from './OrderDetailPage';
+import { OrdersPage } from './OrdersPage';
+
+const useAuthMock = vi.fn();
+vi.mock('../features/auth/AuthContext', () => ({ useAuth: () => useAuthMock() }));
+
+const sampleSummary: OrderSummary = {
+  id: 10,
+  orderNumber: 'ZWN-20261215-ADM01',
+  customerId: 5,
+  customerName: 'Jane Buyer',
+  status: 'PENDING_PAYMENT',
+  paymentStatus: 'UNPAID',
+  hasReportedPayment: true,
+  fulfilmentMethod: 'FARM_COLLECTION',
+  paymentMethod: 'MPESA_MANUAL',
+  subtotalMinor: 45000,
+  deliveryFeeMinor: 0,
+  totalMinor: 45000,
+  reservationExpiresAt: '2099-12-16T12:00:00.000Z',
+  createdAt: '2026-12-15T00:00:00.000Z',
+};
+
+const sampleDetail: OrderDetail = {
+  ...sampleSummary,
+  verifiedPaidMinor: 0,
+  overpaidMinor: 5000,
+  deliveryZoneId: null,
+  deliveryZoneName: null,
+  deliveryZoneDescription: null,
+  deliveryAddress: null,
+  deliveryPhone: null,
+  notes: null,
+  items: [
+    {
+      id: 1,
+      orderId: 10,
+      productId: 1,
+      skuSnapshot: 'EGG-30',
+      nameSnapshot: '30-Egg Farm Tray',
+      saleUnitLabelSnapshot: '30-Egg Tray',
+      unitPriceMinorSnapshot: 45000,
+      quantityUnits: 1,
+      lineTotalMinor: 45000,
+    },
+  ],
+  statusHistory: [],
+  payments: [
+    {
+      id: 99,
+      orderId: 10,
+      method: 'MPESA_MANUAL',
+      status: 'PENDING',
+      amountMinor: 40000,
+      externalRef: 'QWE1234567',
+      checkoutRequestId: null,
+      verifiedAt: null,
+      failureReason: null,
+      createdAt: '2026-12-15T01:00:00.000Z',
+    },
+  ],
+  refunds: [],
+  delivery: null,
+};
+
+function renderAdminOrders(initialPath: string, role: Role = 'ADMIN') {
+  useAuthMock.mockReturnValue({
+    user: { id: 1, fullName: `Test ${role}`, email: `${role.toLowerCase()}@ziwani.test`, role, status: 'ACTIVE' },
+  });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[initialPath]}>
+        <ToastProvider>
+          <Routes>
+            <Route path="/orders" element={<OrdersPage />} />
+            <Route path="/orders/:id" element={<OrderDetailPage />} />
+          </Routes>
+        </ToastProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe('Phase 4C.4 Admin Orders & Payment Verification UI', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('renders OrdersPage with status chips, Payment reported filter, and pickup/delivery labels', async () => {
+    const listSpy = vi.spyOn(ordersService, 'listInternal').mockResolvedValue({
+      items: [sampleSummary],
+      total: 1,
+      page: 1,
+      pageSize: 15,
+    });
+    const user = userEvent.setup();
+    renderAdminOrders('/orders', 'ADMIN');
+
+    expect((await screen.findAllByText('ZWN-20261215-ADM01')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Jane Buyer').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Pickup').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Reported').length).toBeGreaterThanOrEqual(1);
+
+    await user.click(screen.getByRole('button', { name: 'Payment reported' }));
+    await waitFor(() => expect(listSpy).toHaveBeenCalledWith(expect.objectContaining({ paymentReported: true })));
+  });
+
+  it('renders mismatch warning, overpayment flag, editable Verify payment, and hides admin actions from DISPATCHER', async () => {
+    vi.spyOn(ordersService, 'getInternal').mockResolvedValue(sampleDetail);
+    const verifySpy = vi.spyOn(ordersService, 'verifyPayment').mockResolvedValue({
+      order: { ...sampleDetail, paymentStatus: 'PARTIALLY_PAID', verifiedPaidMinor: 40000, overpaidMinor: 0 },
+      deduplicated: false,
+    });
+
+    const user = userEvent.setup();
+    const adminView = renderAdminOrders('/orders/10', 'ADMIN');
+
+    expect(await screen.findByRole('heading', { name: 'ZWN-20261215-ADM01' })).toBeInTheDocument();
+    expect(screen.getByText(/Overpaid by KSh 50/i)).toBeInTheDocument();
+    expect(screen.getByText(/Amount mismatch/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Verify payment' }));
+    expect(screen.getByLabelText('Amount received (KSh)')).toHaveValue(400);
+    await user.click(screen.getByRole('button', { name: 'Confirm verify' }));
+    await waitFor(() => expect(verifySpy).toHaveBeenCalledWith(10, 99, { amountReceivedMinor: 40000 }));
+    adminView.unmount();
+
+    // Dispatcher sees paid order but no Confirm, Decline, Verify, Reject, or Record payment buttons
+    vi.spyOn(ordersService, 'getInternal').mockResolvedValue({
+      ...sampleDetail,
+      status: 'CONFIRMED',
+      paymentStatus: 'PAID',
+      verifiedPaidMinor: 45000,
+      overpaidMinor: 0,
+      deliveryZoneId: 3,
+      deliveryZoneName: 'Nkubu and Imenti South',
+      deliveryZoneDescription: 'Sent as a matatu parcel. You collect at the stage.',
+      payments: [{ ...sampleDetail.payments[0]!, externalRef: '******4567' }],
+    });
+    renderAdminOrders('/orders/10', 'DISPATCHER');
+    expect(await screen.findByText('******4567')).toBeInTheDocument();
+    expect(screen.getByText('Nkubu and Imenti South')).toBeInTheDocument();
+    expect(screen.getByText('Sent as a matatu parcel. You collect at the stage.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirm order' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Verify payment' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Record payment' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mark ready for collection' })).toBeEnabled();
+  });
+
+  it('shows payment-before-dispatch block message and allows ADMIN override with written reason while hiding override from DISPATCHER', async () => {
+    vi.spyOn(ordersService, 'getInternal').mockResolvedValue({
+      ...sampleDetail,
+      status: 'CONFIRMED',
+      paymentStatus: 'UNPAID',
+    });
+    const transitionSpy = vi.spyOn(ordersService, 'transitionStatus').mockResolvedValue({
+      ...sampleDetail,
+      status: 'DISPATCHED',
+      paymentStatus: 'UNPAID',
+    });
+
+    const user = userEvent.setup();
+    const adminView = renderAdminOrders('/orders/10', 'ADMIN');
+
+    expect(await screen.findByText(/Payment required before dispatch or handover/i)).toBeInTheDocument();
+    const readyButtons = screen.getAllByRole('button', { name: 'Mark ready for collection' });
+    expect(readyButtons[0]).toBeDisabled();
+
+    await user.click(screen.getByLabelText(/Override payment check/i));
+    await user.type(screen.getByLabelText('Override reason'), 'Credit approved by farm director');
+    await user.click(readyButtons[1]!);
+
+    await waitFor(() =>
+      expect(transitionSpy).toHaveBeenCalledWith(
+        10,
+        expect.objectContaining({
+          toStatus: 'DISPATCHED',
+          paymentOverride: true,
+          paymentOverrideReason: 'Credit approved by farm director',
+        }),
+      ),
+    );
+    adminView.unmount();
+
+    // Dispatcher sees block message, disabled button, and no override checkbox
+    renderAdminOrders('/orders/10', 'DISPATCHER');
+    expect(await screen.findByText(/Only an Admin or Manager can override this requirement/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Override payment check/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mark ready for collection' })).toBeDisabled();
+  });
+});

@@ -83,7 +83,7 @@ export function CustomerOrdersPage() {
         <Panel flush>
           <ul className="divide-y divide-border">
             {items.map((o) => {
-              const orderDisp = getCustomerOrderStatusDisplay(o.status);
+              const orderDisp = getCustomerOrderStatusDisplay(o.status, o.fulfilmentMethod);
               const payDisp = getCustomerPaymentStatusDisplay(o.paymentStatus, o.hasReportedPayment);
 
               return (

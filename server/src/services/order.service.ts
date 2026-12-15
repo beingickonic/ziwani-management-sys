@@ -1,5 +1,6 @@
 import {
   computeReservationExpiresAt,
+  deriveOrderPaymentStatus,
   type CancelOrderInput,
   type CreateDeliveryZoneInput,
   type CreateOrderInput,
@@ -12,17 +13,40 @@ import {
   type PaginatedResult,
   type PaymentMethod,
   type PaymentStatus,
+  type RecordInPersonPaymentInput,
+  type RejectOrderPaymentInput,
   type ReportMpesaPaymentInput,
+  type Role,
   type UpdateDeliveryZoneInput,
   type UpdateOrderStatusInput,
+  type VerifyOrderPaymentInput,
 } from '@ziwani/shared';
 import type { Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { badRequest, conflict, forbidden, notFound } from '../lib/httpError';
 import { prisma } from '../lib/prisma';
 import { audit } from './audit.service';
+import { recordOrderPaymentFinanceEntryInTx, voidOrderPaymentFinanceEntryInTx } from './finance.service';
 import { isP2002, runWithLockRetry } from './medication.service';
 
+function maskCode(code: string | null | undefined): string | null {
+  if (!code) return null;
+  if (code.length <= 4) return '******';
+  return `******${code.slice(-4)}`;
+}
+
+async function safeNotify(entry: {
+  userId: number;
+  type: string;
+  title: string;
+  body: string;
+}): Promise<void> {
+  try {
+    await prisma.notification.create({ data: entry });
+  } catch (err) {
+    console.error('[order.service] Post-commit notification failed:', err);
+  }
+}
 async function safeAudit(entry: Parameters<typeof audit>[0]): Promise<void> {
   try {
     await audit(entry);
@@ -48,7 +72,7 @@ const ORDER_SUMMARY_INCLUDE = {
 
 const ORDER_DETAIL_INCLUDE = {
   customer: { select: { fullName: true } },
-  deliveryZone: { select: { name: true } },
+  deliveryZone: { select: { name: true, description: true } },
   items: { orderBy: [{ id: 'asc' }] },
   statusHistory: {
     include: { actor: { select: { fullName: true } } },
@@ -106,11 +130,19 @@ function toOrderSummary(
   };
 }
 
-function toOrderDetail(o: OrderDetailRow): OrderDetail {
+function toOrderDetail(o: OrderDetailRow, maskExternalRefs = false): OrderDetail {
+  const verifiedPaidMinor = o.payments
+    .filter((p) => p.status === 'VERIFIED')
+    .reduce((sum, p) => sum + p.amountMinor, 0);
+  const overpaidMinor = Math.max(0, verifiedPaidMinor - o.totalMinor);
+
   return {
     ...toOrderSummary(o),
+    verifiedPaidMinor,
+    overpaidMinor,
     deliveryZoneId: o.deliveryZoneId,
     deliveryZoneName: o.deliveryZone?.name ?? null,
+    deliveryZoneDescription: o.deliveryZone?.description ?? null,
     deliveryAddress: o.deliveryAddress,
     deliveryPhone: o.deliveryPhone,
     notes: o.notes,
@@ -141,7 +173,7 @@ function toOrderDetail(o: OrderDetailRow): OrderDetail {
       method: p.method as PaymentMethod,
       status: p.status as OrderDetail['payments'][number]['status'],
       amountMinor: p.amountMinor,
-      externalRef: p.externalRef,
+      externalRef: maskExternalRefs ? maskCode(p.externalRef) : p.externalRef,
       checkoutRequestId: p.checkoutRequestId,
       verifiedAt: p.verifiedAt ? p.verifiedAt.toISOString() : null,
       failureReason: p.failureReason,
@@ -631,6 +663,9 @@ export async function listInternalOrders(query: OrderListQuery): Promise<Paginat
     ...(query.status ? { status: query.status } : {}),
     ...(query.paymentStatus ? { paymentStatus: query.paymentStatus } : {}),
     ...(query.fulfilmentMethod ? { fulfilmentMethod: query.fulfilmentMethod } : {}),
+    ...(query.paymentReported
+      ? { payments: { some: { status: 'PENDING', externalRef: { not: null } } } }
+      : {}),
     ...(query.search
       ? {
           OR: [
@@ -641,27 +676,56 @@ export async function listInternalOrders(query: OrderListQuery): Promise<Paginat
       : {}),
   };
 
-  const [total, rows] = await Promise.all([
-    prisma.order.count({ where }),
-    prisma.order.findMany({
-      where,
-      include: ORDER_SUMMARY_INCLUDE,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      skip: (query.page - 1) * query.pageSize,
-      take: query.pageSize,
-    }),
-  ]);
+  const candidates = await prisma.order.findMany({
+    where,
+    select: {
+      id: true,
+      status: true,
+      createdAt: true,
+      payments: {
+        where: { status: 'PENDING', externalRef: { not: null } },
+        select: { id: true },
+        take: 1,
+      },
+    },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+  });
 
-  return { items: rows.map(toOrderSummary), total, page: query.page, pageSize: query.pageSize };
+  // Orders waiting for action (Requested or Payment Reported) appear first
+  candidates.sort((a, b) => {
+    const aNeedsAction = a.status === 'PENDING_PAYMENT' || a.payments.length > 0 ? 0 : 1;
+    const bNeedsAction = b.status === 'PENDING_PAYMENT' || b.payments.length > 0 ? 0 : 1;
+    if (aNeedsAction !== bNeedsAction) return aNeedsAction - bNeedsAction;
+    const timeDiff = b.createdAt.getTime() - a.createdAt.getTime();
+    return timeDiff !== 0 ? timeDiff : b.id - a.id;
+  });
+
+  const total = candidates.length;
+  const pageIds = candidates
+    .slice((query.page - 1) * query.pageSize, query.page * query.pageSize)
+    .map((c) => c.id);
+
+  if (pageIds.length === 0) {
+    return { items: [], total, page: query.page, pageSize: query.pageSize };
+  }
+
+  const rows = await prisma.order.findMany({
+    where: { id: { in: pageIds } },
+    include: ORDER_SUMMARY_INCLUDE,
+  });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const ordered = pageIds.map((id) => byId.get(id)!).filter(Boolean);
+
+  return { items: ordered.map(toOrderSummary), total, page: query.page, pageSize: query.pageSize };
 }
 
-export async function getInternalOrderById(orderId: number): Promise<OrderDetail> {
+export async function getInternalOrderById(orderId: number, maskExternalRefs = false): Promise<OrderDetail> {
   const row = await prisma.order.findUnique({
     where: { id: orderId },
     include: ORDER_DETAIL_INCLUDE,
   });
   if (!row) throw notFound('Order not found.');
-  return toOrderDetail(row);
+  return toOrderDetail(row, maskExternalRefs);
 }
 
 export async function cancelCustomerOrder(
@@ -884,41 +948,145 @@ export async function reportCustomerMpesaPayment(
   }
 }
 
-const ALLOWED_4C2_TRANSITIONS: Partial<Record<OrderStatus, readonly OrderStatus[]>> = {
-  PENDING_PAYMENT: ['CANCELLED'],
-  CONFIRMED: ['PREPARING', 'CANCELLED'],
-  PREPARING: ['READY_FOR_DISPATCH', 'CANCELLED'],
-  READY_FOR_DISPATCH: ['CANCELLED'],
+const ALLOWED_4C4_TRANSITIONS: Partial<Record<OrderStatus, readonly OrderStatus[]>> = {
+  PENDING_PAYMENT: ['CONFIRMED', 'CANCELLED'],
+  CONFIRMED: ['PREPARING', 'READY_FOR_DISPATCH', 'DISPATCHED', 'CANCELLED'],
+  PREPARING: ['READY_FOR_DISPATCH', 'DISPATCHED', 'CANCELLED'],
+  READY_FOR_DISPATCH: ['DISPATCHED', 'DELIVERED', 'CANCELLED'],
+  DISPATCHED: ['DELIVERED', 'CANCELLED'],
+  DELIVERED: [],
 };
+
+async function fulfillOrderReservationsInTx(
+  tx: Prisma.TransactionClient,
+  order: { id: number; orderNumber: string },
+  actorId: number,
+  now: Date,
+): Promise<void> {
+  const active = await tx.stockReservation.findMany({
+    where: { orderId: order.id, status: 'ACTIVE' },
+    orderBy: [{ productId: 'asc' }],
+  });
+
+  for (const res of active) {
+    const updRes = await tx.stockReservation.updateMany({
+      where: { id: res.id, status: 'ACTIVE' },
+      data: { status: 'FULFILLED', fulfilledAt: now },
+    });
+    if (updRes.count !== 1) continue;
+
+    const product = await tx.product.findUnique({ where: { id: res.productId } });
+    if (!product) {
+      throw conflict(`Product ${res.productId} not found during order fulfilment.`);
+    }
+
+    const updProd = await tx.product.updateMany({
+      where: {
+        id: res.productId,
+        availableUnits: { gte: res.quantityUnits },
+        reservedUnits: { gte: res.quantityUnits },
+      },
+      data: {
+        availableUnits: { decrement: res.quantityUnits },
+        reservedUnits: { decrement: res.quantityUnits },
+        updatedById: actorId,
+      },
+    });
+    if (updProd.count !== 1) {
+      throw conflict(`Insufficient stock balance to fulfil ${product.sku}.`);
+    }
+
+    await tx.productAllocationMovement.create({
+      data: {
+        productId: res.productId,
+        movementType: 'DEALLOCATE_OUT',
+        quantityDeltaUnits: -res.quantityUnits,
+        balanceBeforeUnits: product.availableUnits,
+        balanceAfterUnits: product.availableUnits - res.quantityUnits,
+        movementDate: now,
+        orderId: order.id,
+        idempotencyKey: `order-fulfil-${order.id}-${res.id}`,
+        reason: `Order ${order.orderNumber} fulfilled`,
+        recordedById: actorId,
+      },
+    });
+  }
+}
 
 export async function transitionOrderStatus(
   orderId: number,
   input: UpdateOrderStatusInput,
   actorId: number,
+  actorRole: Role = 'ADMIN',
   ip?: string,
 ): Promise<OrderDetail> {
+  if (actorRole === 'DISPATCHER' && input.toStatus !== 'DISPATCHED' && input.toStatus !== 'DELIVERED') {
+    throw forbidden('Dispatchers may only mark orders as Dispatched/Ready for collection or Delivered/Collected.');
+  }
+
   const now = new Date();
+  let hadVerifiedPayment = false;
+  let paymentOverrideUsed = false;
+  let paymentOverrideReasonText = '';
+
   const updated = await runWithLockRetry(() =>
     prisma.$transaction(async (tx) => {
       const order = await tx.order.findUnique({ where: { id: orderId } });
       if (!order) throw notFound('Order not found.');
 
       const currentStatus = order.status as OrderStatus;
-      const allowed = ALLOWED_4C2_TRANSITIONS[currentStatus] ?? [];
+      const allowed = ALLOWED_4C4_TRANSITIONS[currentStatus] ?? [];
       if (!allowed.includes(input.toStatus)) {
-        throw conflict(
-          `Transition from ${currentStatus} to ${input.toStatus} is not permitted in Phase 4C.2.`,
-        );
+        throw conflict(`Transition from ${currentStatus} to ${input.toStatus} is not permitted.`);
       }
 
-      if (input.toStatus === 'CANCELLED' && (!input.reason || input.reason.trim().length < 3)) {
-        throw badRequest('A cancellation reason of at least 3 characters is required.');
+      if (
+        (input.toStatus === 'READY_FOR_DISPATCH' ||
+          input.toStatus === 'DISPATCHED' ||
+          input.toStatus === 'DELIVERED') &&
+        order.paymentStatus !== 'PAID'
+      ) {
+        if (input.paymentOverride) {
+          if (actorRole !== 'ADMIN' && actorRole !== 'MANAGER') {
+            throw forbidden('Only an Admin or Manager may override payment before dispatch.');
+          }
+          const trimmedOverride = input.paymentOverrideReason?.trim() ?? '';
+          if (trimmedOverride.length < 3) {
+            throw badRequest('Enter a written reason (at least 3 characters) to override payment before dispatch.');
+          }
+          paymentOverrideUsed = true;
+          paymentOverrideReasonText = trimmedOverride;
+        } else {
+          throw conflict(
+            'Order must be fully paid before dispatch or handover. An Admin or Manager can override with a written reason.',
+          );
+        }
+      }
+
+      if (input.toStatus === 'CANCELLED') {
+        if (!input.reason || input.reason.trim().length < 3) {
+          throw badRequest('A cancellation reason of at least 3 characters is required.');
+        }
+        const verifiedCount = await tx.paymentTransaction.count({
+          where: { orderId: order.id, status: 'VERIFIED' },
+        });
+        hadVerifiedPayment =
+          verifiedCount > 0 || order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIALLY_PAID';
+        const hasRefundNote =
+          input.refundArranged === true || input.reason.toLowerCase().includes('refund arranged');
+        if (hadVerifiedPayment && !hasRefundNote) {
+          throw badRequest(
+            'This order has verified payments. Confirm that a refund has been arranged before declining or cancelling.',
+          );
+        }
       }
 
       const upd = await tx.order.updateMany({
         where: { id: order.id, status: currentStatus },
         data: {
           status: input.toStatus,
+          ...(input.toStatus === 'CONFIRMED' ? { confirmedAt: now } : {}),
+          ...(input.toStatus === 'DELIVERED' ? { completedAt: now } : {}),
           ...(input.toStatus === 'CANCELLED'
             ? {
                 cancelledAt: now,
@@ -932,7 +1100,34 @@ export async function transitionOrderStatus(
 
       if (input.toStatus === 'CANCELLED') {
         await releaseOrderReservationsInTx(tx, order.id, 'RELEASED', now);
+      } else if (input.toStatus === 'DELIVERED') {
+        await fulfillOrderReservationsInTx(tx, order, actorId, now);
       }
+
+      if (input.deliveryNote || input.toStatus === 'DISPATCHED' || input.toStatus === 'DELIVERED') {
+        const deliveryStatus =
+          input.toStatus === 'DELIVERED' ? 'DELIVERED' : input.toStatus === 'DISPATCHED' ? 'IN_TRANSIT' : undefined;
+        await tx.delivery.upsert({
+          where: { orderId: order.id },
+          create: {
+            orderId: order.id,
+            status: deliveryStatus ?? 'PENDING',
+            dispatchedAt: input.toStatus === 'DISPATCHED' ? now : null,
+            deliveredAt: input.toStatus === 'DELIVERED' ? now : null,
+            proofNotes: input.deliveryNote?.trim() || null,
+          },
+          update: {
+            ...(deliveryStatus ? { status: deliveryStatus } : {}),
+            ...(input.toStatus === 'DISPATCHED' ? { dispatchedAt: now } : {}),
+            ...(input.toStatus === 'DELIVERED' ? { deliveredAt: now } : {}),
+            ...(input.deliveryNote !== undefined ? { proofNotes: input.deliveryNote?.trim() || null } : {}),
+          },
+        });
+      }
+
+      const historyReason = paymentOverrideUsed
+        ? `[Payment override: ${paymentOverrideReasonText}]${input.deliveryNote?.trim() ? ` ${input.deliveryNote.trim()}` : ''}`
+        : input.reason?.trim() || input.deliveryNote?.trim() || null;
 
       await tx.orderStatusHistory.create({
         data: {
@@ -940,7 +1135,7 @@ export async function transitionOrderStatus(
           fromStatus: currentStatus,
           toStatus: input.toStatus,
           actorId,
-          reason: input.reason ?? null,
+          reason: historyReason,
         },
       });
 
@@ -953,9 +1148,378 @@ export async function transitionOrderStatus(
     action: input.toStatus === 'CANCELLED' ? 'ORDER_CANCELLED' : 'ORDER_STATUS_UPDATED',
     entity: 'Order',
     entityId: updated.id,
-    detail: `orderNumber=${updated.orderNumber}, toStatus=${input.toStatus}`,
+    detail: `orderNumber=${updated.orderNumber}, toStatus=${input.toStatus}${hadVerifiedPayment ? ', refundArranged=true' : ''}${paymentOverrideUsed ? `, paymentOverride=true, overrideReason=${paymentOverrideReasonText}` : ''}`,
     ipAddress: ip,
   });
 
+  if (paymentOverrideUsed) {
+    await safeAudit({
+      userId: actorId,
+      action: 'ORDER_DISPATCH_PAYMENT_OVERRIDE',
+      entity: 'Order',
+      entityId: updated.id,
+      detail: `orderNumber=${updated.orderNumber}, toStatus=${input.toStatus}, paymentStatus=${updated.paymentStatus}, reason=${paymentOverrideReasonText}`,
+      ipAddress: ip,
+    });
+  }
+
+  const isPickup = updated.fulfilmentMethod === 'FARM_COLLECTION';
+  if (input.toStatus === 'CONFIRMED') {
+    await safeNotify({
+      userId: updated.customerId,
+      type: 'ORDER_CONFIRMED',
+      title: `Order ${updated.orderNumber} confirmed`,
+      body: isPickup
+        ? 'Your order has been confirmed by the farm and is being prepared for pickup.'
+        : 'Your order has been confirmed by the farm and is being prepared for delivery.',
+    });
+  } else if (input.toStatus === 'CANCELLED') {
+    await safeNotify({
+      userId: updated.customerId,
+      type: 'ORDER_DECLINED',
+      title: `Order ${updated.orderNumber} cancelled`,
+      body: `Your order was cancelled. Reason: ${input.reason!.trim()}`,
+    });
+  } else if (input.toStatus === 'DISPATCHED') {
+    await safeNotify({
+      userId: updated.customerId,
+      type: isPickup ? 'ORDER_READY_FOR_COLLECTION' : 'ORDER_DISPATCHED',
+      title: isPickup
+        ? `Order ${updated.orderNumber} is ready for collection`
+        : `Order ${updated.orderNumber} has been dispatched`,
+      body: isPickup
+        ? 'Your order is ready for pickup at Ziwani Poultry Farm.'
+        : 'Your order is on the way to your delivery address.',
+    });
+  } else if (input.toStatus === 'DELIVERED') {
+    await safeNotify({
+      userId: updated.customerId,
+      type: isPickup ? 'ORDER_COLLECTED' : 'ORDER_DELIVERED',
+      title: isPickup
+        ? `Order ${updated.orderNumber} collected`
+        : `Order ${updated.orderNumber} delivered`,
+      body: isPickup
+        ? 'Thank you for collecting your order from Ziwani Poultry Farm.'
+        : 'Your order has been delivered. Thank you for shopping with Ziwani Poultry Farm.',
+    });
+  }
+
+  return toOrderDetail(updated, actorRole === 'DISPATCHER');
+}
+
+export async function verifyOrderPayment(
+  orderId: number,
+  paymentId: number,
+  input: VerifyOrderPaymentInput,
+  actorId: number,
+  ip?: string,
+): Promise<{ order: OrderDetail; deduplicated: boolean }> {
+  const now = new Date();
+  let verifiedAmount = 0;
+  let maskedExternalRef: string | null = null;
+  let restoredFinanceEntryId: number | null = null;
+
+  const result = await runWithLockRetry(() =>
+    prisma.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({ where: { id: orderId } });
+      if (!order) throw notFound('Order not found.');
+      if (order.status === 'EXPIRED') {
+        throw conflict('Order expired. Contact the customer.');
+      }
+      if (order.status === 'CANCELLED' || order.status === 'REFUNDED') {
+        throw conflict('Cannot verify payment on a cancelled order.');
+      }
+
+      const payment = await tx.paymentTransaction.findFirst({
+        where: { id: paymentId, orderId: order.id },
+      });
+      if (!payment) throw notFound('Payment transaction not found.');
+
+      maskedExternalRef = maskCode(payment.externalRef);
+
+      if (payment.status === 'VERIFIED') {
+        const full = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_DETAIL_INCLUDE });
+        return { order: full, deduplicated: true };
+      }
+      if (payment.status !== 'PENDING' && payment.status !== 'FAILED') {
+        throw conflict('Only pending or rejected payments can be verified.');
+      }
+
+      verifiedAmount = input.amountReceivedMinor ?? payment.amountMinor;
+
+      const updPay = await tx.paymentTransaction.updateMany({
+        where: { id: payment.id, orderId: order.id, status: payment.status },
+        data: {
+          status: 'VERIFIED',
+          amountMinor: verifiedAmount,
+          failureReason: null,
+          verifiedById: actorId,
+          verifiedAt: now,
+        },
+      });
+      if (updPay.count !== 1) {
+        const recheck = await tx.paymentTransaction.findUnique({ where: { id: payment.id } });
+        if (recheck?.status === 'VERIFIED') {
+          const full = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_DETAIL_INCLUDE });
+          return { order: full, deduplicated: true };
+        }
+        throw conflict('Payment status changed concurrently; please retry.');
+      }
+
+      const verifiedAgg = await tx.paymentTransaction.aggregate({
+        where: { orderId: order.id, status: 'VERIFIED' },
+        _sum: { amountMinor: true },
+      });
+      const verifiedPaidMinor = verifiedAgg._sum.amountMinor ?? 0;
+      const nextPaymentStatus = deriveOrderPaymentStatus(order.totalMinor, verifiedPaidMinor, 0);
+
+      await tx.order.update({
+        where: { id: order.id },
+        data: { paymentStatus: nextPaymentStatus },
+      });
+
+      const fin = await recordOrderPaymentFinanceEntryInTx(tx, {
+        paymentId: payment.id,
+        orderNumber: order.orderNumber,
+        amountMinor: verifiedAmount,
+        entryDate: now,
+        actorId,
+      });
+      if (fin.action === 'restored') {
+        restoredFinanceEntryId = fin.entryId;
+      }
+
+      const full = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_DETAIL_INCLUDE });
+      return { order: full, deduplicated: false };
+    }),
+  );
+
+  if (!result.deduplicated) {
+    if (restoredFinanceEntryId !== null) {
+      await safeAudit({
+        userId: actorId,
+        action: 'FINANCE_ENTRY_RESTORED',
+        entity: 'FinanceEntry',
+        entityId: restoredFinanceEntryId,
+        detail: `orderNumber=${result.order.orderNumber}, paymentId=${paymentId}, amountMinor=${verifiedAmount}`,
+        ipAddress: ip,
+      });
+    }
+    await safeAudit({
+      userId: actorId,
+      action: 'PAYMENT_VERIFIED',
+      entity: 'Order',
+      entityId: result.order.id,
+      detail: `orderNumber=${result.order.orderNumber}, paymentId=${paymentId}, amountMinor=${verifiedAmount}${maskedExternalRef ? `, code=${maskedExternalRef}` : ''}`,
+      ipAddress: ip,
+    });
+    await safeNotify({
+      userId: result.order.customerId,
+      type: 'PAYMENT_VERIFIED',
+      title: `Payment verified for order ${result.order.orderNumber}`,
+      body:
+        result.order.paymentStatus === 'PAID'
+          ? 'Your payment has been confirmed by the farm.'
+          : 'A partial payment has been confirmed by the farm.',
+    });
+  }
+
+  return { order: toOrderDetail(result.order), deduplicated: result.deduplicated };
+}
+
+export async function rejectOrderPayment(
+  orderId: number,
+  paymentId: number,
+  input: RejectOrderPaymentInput,
+  actorId: number,
+  ip?: string,
+): Promise<OrderDetail> {
+  const now = new Date();
+  let maskedExternalRef: string | null = null;
+  let voidedFinanceEntryId: number | null = null;
+
+  const updated = await runWithLockRetry(() =>
+    prisma.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({ where: { id: orderId } });
+      if (!order) throw notFound('Order not found.');
+      if (order.status === 'EXPIRED') {
+        throw conflict('Order expired. Contact the customer.');
+      }
+      if (order.status === 'CANCELLED' || order.status === 'REFUNDED') {
+        throw conflict('Cannot reject payment on a cancelled order.');
+      }
+
+      const payment = await tx.paymentTransaction.findFirst({
+        where: { id: paymentId, orderId: order.id },
+      });
+      if (!payment) throw notFound('Payment transaction not found.');
+      if (payment.status !== 'PENDING' && payment.status !== 'VERIFIED') {
+        throw conflict('Only pending or verified payments can be rejected.');
+      }
+
+      maskedExternalRef = maskCode(payment.externalRef);
+
+      const upd = await tx.paymentTransaction.updateMany({
+        where: { id: payment.id, orderId: order.id, status: payment.status },
+        data: {
+          status: 'FAILED',
+          failureReason: input.reason.trim(),
+          verifiedById: actorId,
+          verifiedAt: now,
+        },
+      });
+      if (upd.count !== 1) throw conflict('Payment status changed concurrently; please retry.');
+
+      if (payment.status === 'VERIFIED') {
+        const verifiedAgg = await tx.paymentTransaction.aggregate({
+          where: { orderId: order.id, status: 'VERIFIED' },
+          _sum: { amountMinor: true },
+        });
+        const verifiedPaidMinor = verifiedAgg._sum.amountMinor ?? 0;
+        const nextPaymentStatus = deriveOrderPaymentStatus(order.totalMinor, verifiedPaidMinor, 0);
+        await tx.order.update({
+          where: { id: order.id },
+          data: { paymentStatus: nextPaymentStatus },
+        });
+        voidedFinanceEntryId = await voidOrderPaymentFinanceEntryInTx(tx, {
+          paymentId: payment.id,
+          actorId,
+          reason: `Payment rejected: ${input.reason.trim()}`,
+        });
+      }
+
+      return tx.order.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_DETAIL_INCLUDE });
+    }),
+  );
+
+  if (voidedFinanceEntryId !== null) {
+    await safeAudit({
+      userId: actorId,
+      action: 'FINANCE_ENTRY_VOIDED',
+      entity: 'FinanceEntry',
+      entityId: voidedFinanceEntryId,
+      detail: `orderNumber=${updated.orderNumber}, paymentId=${paymentId}, reason=Payment rejected: ${input.reason.trim()}`,
+      ipAddress: ip,
+    });
+  }
+
+  await safeAudit({
+    userId: actorId,
+    action: 'PAYMENT_REJECTED',
+    entity: 'Order',
+    entityId: updated.id,
+    detail: `orderNumber=${updated.orderNumber}, paymentId=${paymentId}, reason=${input.reason.trim()}${maskedExternalRef ? `, code=${maskedExternalRef}` : ''}`,
+    ipAddress: ip,
+  });
+  await safeNotify({
+    userId: updated.customerId,
+    type: 'PAYMENT_REJECTED',
+    title: `Payment not confirmed for order ${updated.orderNumber}`,
+    body: `Your reported payment could not be confirmed: ${input.reason.trim()}`,
+  });
+
   return toOrderDetail(updated);
+}
+
+export async function recordInPersonOrderPayment(
+  orderId: number,
+  input: RecordInPersonPaymentInput,
+  actorId: number,
+  ip?: string,
+): Promise<{ order: OrderDetail; deduplicated: boolean }> {
+  const now = new Date();
+  const maskedRef = maskCode(input.externalRef);
+
+  const existingIdem = await prisma.paymentTransaction.findUnique({
+    where: { idempotencyKey: input.idempotencyKey },
+  });
+  if (existingIdem) {
+    if (
+      existingIdem.orderId !== orderId ||
+      existingIdem.method !== input.method ||
+      existingIdem.amountMinor !== input.amountMinor ||
+      (existingIdem.externalRef ?? null) !== (input.externalRef ?? null)
+    ) {
+      throw conflict('Idempotency key already used for a different payment.');
+    }
+    const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: ORDER_DETAIL_INCLUDE });
+    return { order: toOrderDetail(order), deduplicated: true };
+  }
+
+  try {
+    const result = await runWithLockRetry(() =>
+      prisma.$transaction(async (tx) => {
+        const order = await tx.order.findUnique({ where: { id: orderId } });
+        if (!order) throw notFound('Order not found.');
+        if (order.status === 'EXPIRED') {
+          throw conflict('Order expired. Contact the customer.');
+        }
+        if (order.status === 'CANCELLED' || order.status === 'REFUNDED') {
+          throw conflict('Cannot record payment on a cancelled order.');
+        }
+
+        const createdPayment = await tx.paymentTransaction.create({
+          data: {
+            orderId: order.id,
+            method: input.method,
+            status: 'VERIFIED',
+            amountMinor: input.amountMinor,
+            externalRef: input.externalRef ?? null,
+            idempotencyKey: input.idempotencyKey,
+            recordedById: actorId,
+            verifiedById: actorId,
+            verifiedAt: now,
+          },
+        });
+
+        const verifiedAgg = await tx.paymentTransaction.aggregate({
+          where: { orderId: order.id, status: 'VERIFIED' },
+          _sum: { amountMinor: true },
+        });
+        const verifiedPaidMinor = verifiedAgg._sum.amountMinor ?? 0;
+        const nextPaymentStatus = deriveOrderPaymentStatus(order.totalMinor, verifiedPaidMinor, 0);
+
+        await tx.order.update({
+          where: { id: order.id },
+          data: { paymentStatus: nextPaymentStatus },
+        });
+
+        await recordOrderPaymentFinanceEntryInTx(tx, {
+          paymentId: createdPayment.id,
+          orderNumber: order.orderNumber,
+          amountMinor: input.amountMinor,
+          entryDate: now,
+          actorId,
+        });
+
+        const full = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_DETAIL_INCLUDE });
+        return { order: full, deduplicated: false };
+      }),
+    );
+
+    await safeAudit({
+      userId: actorId,
+      action: 'PAYMENT_RECORDED',
+      entity: 'Order',
+      entityId: result.order.id,
+      detail: `orderNumber=${result.order.orderNumber}, method=${input.method}, amountMinor=${input.amountMinor}${maskedRef ? `, code=${maskedRef}` : ''}`,
+      ipAddress: ip,
+    });
+    await safeNotify({
+      userId: result.order.customerId,
+      type: 'PAYMENT_VERIFIED',
+      title: `Payment recorded for order ${result.order.orderNumber}`,
+      body:
+        result.order.paymentStatus === 'PAID'
+          ? 'Your payment has been received by the farm.'
+          : 'A partial payment has been received by the farm.',
+    });
+
+    return { order: toOrderDetail(result.order), deduplicated: false };
+  } catch (err) {
+    if (isP2002(err)) {
+      throw conflict('This payment reference or idempotency key could not be used.');
+    }
+    throw err;
+  }
 }
