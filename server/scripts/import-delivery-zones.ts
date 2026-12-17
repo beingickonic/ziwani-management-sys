@@ -1,3 +1,4 @@
+import type { DeliveryMode } from '@ziwani/shared';
 import { config as loadDotenv } from 'dotenv';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -7,52 +8,81 @@ loadDotenv({ path: resolve(import.meta.dirname, '../.env'), quiet: true });
 
 export interface ZoneSeedSpec {
   name: string;
+  deliveryMode: DeliveryMode;
   description: string;
-  feeMinor: number;
+  /** Non-negative minor units, or null when awaiting administrator fee configuration. */
+  feeMinor: number | null;
 }
 
 export const INITIAL_DELIVERY_ZONES: readonly ZoneSeedSpec[] = [
   {
     name: 'Meru Town and environs',
-    description: 'Boda delivery to your door. Areas: CBD, Makutano, Kaaga, Gakoromone, Milimani, KEMU.',
+    deliveryMode: 'BODA',
+    description: 'Boda delivery to your door.',
+    feeMinor: null,
+  },
+  {
+    name: 'Gitoro',
+    deliveryMode: 'BODA',
+    description: 'Boda delivery to your door.',
+    feeMinor: null,
+  },
+  {
+    name: 'Kithoka',
+    deliveryMode: 'BODA',
+    description: 'Boda delivery to your door.',
+    feeMinor: null,
+  },
+  {
+    name: 'Ruiri',
+    deliveryMode: 'BODA',
+    description: 'Boda delivery to your door.',
+    feeMinor: null,
+  },
+  {
+    name: 'Nkubu',
+    deliveryMode: 'PARCEL',
+    description: 'Meru to Nkubu parcel. Collect at stage.',
+    feeMinor: null,
+  },
+  {
+    name: 'Isiolo',
+    deliveryMode: 'PARCEL',
+    description: 'Meru to Isiolo parcel. Collect at stage.',
+    feeMinor: null,
+  },
+  {
+    name: 'Timau / Nanyuki',
+    deliveryMode: 'PARCEL',
+    description: 'Meru to Timau / Nanyuki parcel. Collect at stage.',
+    feeMinor: null,
+  },
+  {
+    name: 'Maua',
+    deliveryMode: 'PARCEL',
+    description: 'Meru to Maua parcel. Collect at stage.',
+    feeMinor: null,
+  },
+  {
+    name: 'Chuka',
+    deliveryMode: 'PARCEL',
+    description: 'Meru to Chuka parcel. Collect at Chuka stage.',
     feeMinor: 15000,
   },
-  {
-    name: 'Gitoro, Kithoka and Ruiri',
-    description: 'Boda delivery to your door. Areas: Kithoka, Gitoro, Ruiri, Nchiru.',
-    feeMinor: 25000,
-  },
-  {
-    name: 'Nkubu and Imenti South',
-    description: 'Sent as a matatu parcel. You collect at the stage. Areas: Gitimbine, Kariene, Kanyakine, Nkubu town.',
-    feeMinor: 30000,
-  },
-  {
-    name: 'Isiolo town',
-    description: 'Sent as a shuttle parcel. You collect at the stage. Areas: Gambela, Isiolo CBD stage.',
-    feeMinor: 35000,
-  },
-  {
-    name: 'Timau and Nanyuki',
-    description: 'Sent as a shuttle parcel. You collect at the stage. Areas: Kiirua, Subuiga, Timau, Nanyuki stage.',
-    feeMinor: 40000,
-  },
-  {
-    name: 'Maua and Igembe',
-    description: 'Sent as a matatu parcel. You collect at the stage. Areas: Kianjai, Muthara, Kangeta, Maua stage.',
-    feeMinor: 45000,
-  },
-  {
-    name: 'Chuka and Chogoria',
-    description: 'Sent as a shuttle parcel. You collect at the stage. Areas: Chogoria, Marima, Chuka stage.',
-    feeMinor: 50000,
-  },
 ];
+
+export interface ImportDeliveryZonesResult {
+  created: number;
+  skipped: number;
+  createdNames: string[];
+  skippedNames: string[];
+  requiresFeeConfiguration: string[];
+}
 
 export async function importDeliveryZones(options?: {
   force?: boolean;
   nodeEnv?: string;
-}): Promise<{ created: number; skipped: number }> {
+}): Promise<ImportDeliveryZonesResult> {
   const env = options?.nodeEnv ?? process.env.NODE_ENV;
   const force = options?.force ?? process.argv.includes('--force');
 
@@ -60,21 +90,33 @@ export async function importDeliveryZones(options?: {
     throw new Error('Refusing to run import-delivery-zones in production without --force.');
   }
 
-  const existing = await prisma.deliveryZone.findMany({ select: { id: true, name: true } });
-  const existingNames = new Set(existing.map((z) => z.name.trim().toLowerCase()));
+  const existing = await prisma.deliveryZone.findMany({
+    select: { id: true, name: true, feeMinor: true },
+  });
+  const existingMap = new Map(existing.map((z) => [z.name.trim().toLowerCase(), z]));
 
   let created = 0;
   let skipped = 0;
+  const createdNames: string[] = [];
+  const skippedNames: string[] = [];
+  const requiresFeeConfiguration: string[] = [];
 
   for (const spec of INITIAL_DELIVERY_ZONES) {
-    if (existingNames.has(spec.name.trim().toLowerCase())) {
+    const key = spec.name.trim().toLowerCase();
+    const existingZone = existingMap.get(key);
+    if (existingZone) {
       skipped += 1;
+      skippedNames.push(spec.name);
+      if (existingZone.feeMinor === null || existingZone.feeMinor < 0) {
+        requiresFeeConfiguration.push(existingZone.name);
+      }
       continue;
     }
 
     const row = await prisma.deliveryZone.create({
       data: {
         name: spec.name,
+        deliveryMode: spec.deliveryMode,
         description: spec.description,
         feeMinor: spec.feeMinor,
         isActive: true,
@@ -87,22 +129,28 @@ export async function importDeliveryZones(options?: {
         action: 'DELIVERY_ZONE_IMPORTED',
         entity: 'DeliveryZone',
         entityId: String(row.id),
-        detail: `name=${row.name}, feeMinor=${row.feeMinor}`,
+        detail: `name=${row.name}, deliveryMode=${row.deliveryMode}, feeMinor=${row.feeMinor}`,
       },
     });
 
-    existingNames.add(spec.name.trim().toLowerCase());
+    existingMap.set(key, { id: row.id, name: row.name, feeMinor: row.feeMinor });
     created += 1;
+    createdNames.push(row.name);
+    if (row.feeMinor === null || row.feeMinor < 0) {
+      requiresFeeConfiguration.push(row.name);
+    }
   }
 
-  return { created, skipped };
+  return { created, skipped, createdNames, skippedNames, requiresFeeConfiguration };
 }
 
 const isCliEntry = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isCliEntry) {
   importDeliveryZones()
     .then((res) => {
-      console.log(`Delivery zones import complete: created=${res.created}, skipped=${res.skipped}`);
+      console.log(
+        `Delivery zones import complete: created=${res.created}, skipped=${res.skipped}, requiresFeeConfiguration=${res.requiresFeeConfiguration.length}`,
+      );
     })
     .catch((err: unknown) => {
       console.error(err instanceof Error ? err.message : err);

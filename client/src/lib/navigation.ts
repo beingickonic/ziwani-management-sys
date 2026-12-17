@@ -8,6 +8,7 @@ import {
   HelpCircle,
   Home,
   LayoutDashboard,
+  MapPin,
   Package,
   Truck,
   User,
@@ -63,6 +64,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: 'Customers', to: '/customers', icon: UsersRound, roles: OFFICE },
       { label: 'Orders', to: '/orders', icon: ShoppingCart, roles: [...OFFICE, 'DISPATCHER'] },
       { label: 'Deliveries', to: '/deliveries', icon: Truck, roles: [...OFFICE, 'DISPATCHER'] },
+      { label: 'Delivery zones', to: '/delivery-zones', icon: MapPin, roles: [...OFFICE, 'DISPATCHER'] },
     ],
   },
   {
@@ -79,7 +81,6 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: 'Home', to: '/home', icon: Home, roles: ['CUSTOMER'] },
       { label: 'Products', to: '/home/products', icon: Package, roles: ['CUSTOMER'] },
       { label: 'My Orders', to: '/home/orders', icon: ShoppingCart, roles: ['CUSTOMER'] },
-      { label: 'Deliveries', to: '/home/deliveries', icon: Truck, roles: ['CUSTOMER'] },
       { label: 'Notifications', to: '/home/notifications', icon: Bell, roles: ['CUSTOMER'] },
       { label: 'My Account', to: '/home/account', icon: User, roles: ['CUSTOMER'] },
       { label: 'Help & Support', to: '/home/support', icon: HelpCircle, roles: ['CUSTOMER'] },

@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Button, Modal, TextField, useToast } from '../../components';
 import { ApiError } from '../../lib/api';
 import { productsService } from '../../services/products';
-import { minorToKshInput, parseKshToMinor } from './productLabels';
+import { minorToKshInput, normalizeAllCapsProductName, parseKshToMinor } from './productLabels';
 
 interface EditProductModalProps {
   product: ProductItem | null;
@@ -66,7 +66,7 @@ export function EditProductModal({ product, open, onClose }: EditProductModalPro
     }
 
     const parsed = updateProductSchema.safeParse({
-      name,
+      name: normalizeAllCapsProductName(name),
       description: description.trim() || null,
       imageUrl: imageUrl.trim() || null,
       saleUnitLabel,

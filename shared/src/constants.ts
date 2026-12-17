@@ -219,8 +219,29 @@ export type RefundStatus = (typeof REFUND_STATUSES)[number];
 export const STOCK_RESERVATION_STATUSES = ['ACTIVE', 'RELEASED', 'FULFILLED', 'EXPIRED'] as const;
 export type StockReservationStatus = (typeof STOCK_RESERVATION_STATUSES)[number];
 
-export const DELIVERY_STATUSES = ['PENDING', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED', 'FAILED'] as const;
+export const DELIVERY_MODES = ['BODA', 'PARCEL'] as const;
+export type DeliveryMode = (typeof DELIVERY_MODES)[number];
+
+export const DELIVERY_STATUSES = [
+  'PENDING',
+  'ASSIGNED',
+  'ON_ROUTE',
+  'DELIVERED',
+  'FAILED',
+  'HANDED_TO_CARRIER',
+  'COLLECTED',
+  'PROBLEM',
+  'CANCELLED',
+] as const;
 export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
+
+export const DELIVERY_FAILURE_REASONS = [
+  'CUSTOMER_UNREACHABLE',
+  'WRONG_ADDRESS',
+  'REFUSED',
+  'OTHER',
+] as const;
+export type DeliveryFailureReason = (typeof DELIVERY_FAILURE_REASONS)[number];
 
 export const FINANCE_ENTRY_TYPES = ['INCOME', 'EXPENSE'] as const;
 export type FinanceEntryType = (typeof FINANCE_ENTRY_TYPES)[number];

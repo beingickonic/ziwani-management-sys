@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatKsh, type FulfilmentMethod, type OrderDetail } from '@ziwani/shared';
 import { ArrowLeft, CheckCircle2 } from 'lucide-react';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, EmptyState, Panel, SelectField, StatusDot, TextField } from '../components';
 import { useAuth } from '../features/auth/AuthContext';
@@ -46,6 +46,12 @@ export function CheckoutPage() {
     queryFn: ordersService.listDeliveryZones,
     enabled: !confirmedOrder,
   });
+
+  useEffect(() => {
+    if (zonesQuery.isSuccess && (zonesQuery.data?.length ?? 0) === 0) {
+      setFulfilmentMethod('FARM_COLLECTION');
+    }
+  }, [zonesQuery.isSuccess, zonesQuery.data]);
 
   const placeOrder = useMutation({
     mutationFn: ordersService.checkout,
@@ -109,6 +115,11 @@ export function CheckoutPage() {
             {confirmedOrder.deliveryZoneName ? (
               <div className="rounded-control border border-border bg-surface-subtle p-md text-body-sm">
                 <p className="font-semibold text-ink">Delivery zone: {confirmedOrder.deliveryZoneName}</p>
+                {confirmedOrder.deliveryFeeMinor > 0 ? (
+                  <p className="mt-xs font-medium text-ink">
+                    Transport fee: {formatKsh(confirmedOrder.deliveryFeeMinor)}
+                  </p>
+                ) : null}
                 {confirmedOrder.deliveryZoneDescription ? (
                   <p className="mt-xs text-ink-muted">{confirmedOrder.deliveryZoneDescription}</p>
                 ) : null}
@@ -190,16 +201,22 @@ export function CheckoutPage() {
     );
   }
 
-  const zones = zonesQuery.data ?? [];
+  const zones = (zonesQuery.data ?? []).filter(
+    (z) => z.isActive && z.feeMinor !== null && z.feeMinor >= 0,
+  );
+  const hasActiveZones = zones.length > 0;
   const selectedZone = zones.find((z) => String(z.id) === deliveryZoneId);
-  const deliveryFeeMinor = fulfilmentMethod === 'FARM_DELIVERY' && selectedZone ? selectedZone.feeMinor : 0;
-  const totalMinor = cart.subtotalMinor + deliveryFeeMinor;
+  const totalMinor = cart.subtotalMinor;
 
   function validateAndSubmit(e: FormEvent) {
     e.preventDefault();
     const errs: Record<string, string> = {};
     if (fulfilmentMethod === 'FARM_DELIVERY') {
-      if (!deliveryZoneId) errs.deliveryZoneId = 'Select a delivery zone.';
+      if (!deliveryZoneId || !selectedZone) {
+        errs.deliveryZoneId = 'Select a delivery zone.';
+      } else if (selectedZone.feeMinor === null || selectedZone.feeMinor < 0) {
+        errs.deliveryZoneId = 'Delivery fee for this zone is not configured yet. Choose another zone or farm pickup.';
+      }
       if (deliveryAddress.trim().length < 3) errs.deliveryAddress = 'Enter a delivery address or landmark.';
       if (!/^\+?[0-9][0-9 ()-]{6,19}$/.test(deliveryPhone.trim())) {
         errs.deliveryPhone = 'Enter a valid contact phone number.';
@@ -255,16 +272,18 @@ export function CheckoutPage() {
                   ] as const
                 ).map(([method, label]) => {
                   const selected = fulfilmentMethod === method;
+                  const disabled = method === 'FARM_DELIVERY' && !hasActiveZones;
                   return (
                     <button
                       key={method}
                       type="button"
+                      disabled={disabled}
                       aria-pressed={selected}
                       onClick={() => {
                         setFulfilmentMethod(method);
                         setFieldErrors({});
                       }}
-                      className={`inline-flex min-h-[44px] items-center rounded-control border px-4 py-2 text-label-md font-semibold transition-colors ${
+                      className={`inline-flex min-h-[44px] items-center rounded-control border px-4 py-2 text-label-md font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                         selected
                           ? 'border-pine bg-pine text-white'
                           : 'border-border bg-white text-ink hover:bg-surface-subtle'
@@ -276,6 +295,15 @@ export function CheckoutPage() {
                 })}
               </div>
 
+              {!hasActiveZones ? (
+                <p
+                  role="status"
+                  className="rounded-control border border-border bg-surface-subtle p-md text-body-sm text-ink-muted"
+                >
+                  Delivery is not available right now. Choose farm pickup or call the farm on {siteConfig.phone}.
+                </p>
+              ) : null}
+
               {fulfilmentMethod === 'FARM_DELIVERY' ? (
                 <div className="grid grid-cols-1 gap-md">
                   <SelectField
@@ -284,10 +312,19 @@ export function CheckoutPage() {
                     error={fieldErrors.deliveryZoneId}
                     options={[
                       { value: '', label: 'Select delivery zone' },
-                      ...zones.map((z) => ({
-                        value: String(z.id),
-                        label: `${z.name} (${z.feeMinor === 0 ? 'Free' : formatKsh(z.feeMinor)})`,
-                      })),
+                      ...zones.map((z) => {
+                        const modeLabel = z.deliveryMode === 'PARCEL' ? 'Parcel to stage' : 'Boda to door';
+                        const feeLabel =
+                          z.feeMinor === null || z.feeMinor < 0
+                            ? 'Fee awaiting configuration'
+                            : z.feeMinor === 0
+                              ? 'Free'
+                              : formatKsh(z.feeMinor);
+                        return {
+                          value: String(z.id),
+                          label: `${z.name} — ${modeLabel}, ${feeLabel}`,
+                        };
+                      }),
                     ]}
                     onChange={(e) => setDeliveryZoneId(e.target.value)}
                   />
@@ -366,18 +403,27 @@ export function CheckoutPage() {
               <dt className="text-ink-muted">Items subtotal</dt>
               <dd className="font-semibold tabular-nums text-ink">{formatKsh(cart.subtotalMinor)}</dd>
             </div>
-            {fulfilmentMethod === 'FARM_DELIVERY' ? (
-              <div className="flex items-center justify-between gap-sm">
-                <dt className="text-ink-muted">Delivery fee</dt>
-                <dd className="font-semibold tabular-nums text-ink">
-                  {deliveryFeeMinor === 0 ? 'Free' : formatKsh(deliveryFeeMinor)}
-                </dd>
-              </div>
-            ) : null}
             <div className="flex items-center justify-between gap-sm border-t border-border pt-md">
-              <dt className="text-section-title font-semibold text-ink">Total</dt>
+              <dt className="text-section-title font-semibold text-ink">Total (paid to Ziwani)</dt>
               <dd className="text-section-title font-bold tabular-nums text-pine">{formatKsh(totalMinor)}</dd>
             </div>
+            {fulfilmentMethod === 'FARM_DELIVERY' ? (
+              <div className="flex flex-col gap-xs border-t border-border pt-sm">
+                <div className="flex items-center justify-between gap-sm text-body-sm">
+                  <dt className="text-ink-muted">Transport fee</dt>
+                  <dd className="font-semibold tabular-nums text-ink">
+                    {!selectedZone
+                      ? 'Choose a zone'
+                      : selectedZone.feeMinor === 0
+                        ? 'Free'
+                        : formatKsh(selectedZone.feeMinor!)}
+                  </dd>
+                </div>
+                {selectedZone?.description ? (
+                  <p className="text-label-sm text-ink-muted">{selectedZone.description}</p>
+                ) : null}
+              </div>
+            ) : null}
           </dl>
 
           {submitError ? (

@@ -4,6 +4,7 @@ import {
   type CancelOrderInput,
   type CreateDeliveryZoneInput,
   type CreateOrderInput,
+  type DeliveryMode,
   type DeliveryZoneItem,
   type FulfilmentMethod,
   type OrderDetail,
@@ -87,7 +88,7 @@ const ORDER_DETAIL_INCLUDE = {
   },
   payments: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
   refunds: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
-  delivery: { include: { driver: { select: { fullName: true } } } },
+  delivery: { include: { driver: { select: { fullName: true, phone: true } } } },
 } satisfies Prisma.OrderInclude;
 
 type OrderSummaryRow = Prisma.OrderGetPayload<{ include: typeof ORDER_SUMMARY_INCLUDE }>;
@@ -96,8 +97,9 @@ type OrderDetailRow = Prisma.OrderGetPayload<{ include: typeof ORDER_DETAIL_INCL
 function toDeliveryZoneItem(z: {
   id: number;
   name: string;
+  deliveryMode?: string;
   description: string | null;
-  feeMinor: number;
+  feeMinor: number | null;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -105,6 +107,7 @@ function toDeliveryZoneItem(z: {
   return {
     id: z.id,
     name: z.name,
+    deliveryMode: (z.deliveryMode === 'PARCEL' ? 'PARCEL' : 'BODA'),
     description: z.description,
     feeMinor: z.feeMinor,
     isActive: z.isActive,
@@ -153,7 +156,7 @@ function toOrderSummary(
   };
 }
 
-function toOrderDetail(o: OrderDetailRow, maskExternalRefs = false): OrderDetail {
+function toOrderDetail(o: OrderDetailRow, maskExternalRefs = false, customerView = false): OrderDetail {
   const verifiedPaidMinor = o.payments
     .filter((p) => p.status === 'VERIFIED')
     .reduce((sum, p) => sum + p.amountMinor, 0);
@@ -216,28 +219,58 @@ function toOrderDetail(o: OrderDetailRow, maskExternalRefs = false): OrderDetail
       createdAt: r.createdAt.toISOString(),
     })),
     delivery: o.delivery
-      ? {
-          id: o.delivery.id,
-          orderId: o.delivery.orderId,
-          driverId: o.delivery.driverId,
-          driverName: o.delivery.driver?.fullName ?? null,
-          status: o.delivery.status as NonNullable<OrderDetail['delivery']>['status'],
-          scheduledDate: o.delivery.scheduledDate ? o.delivery.scheduledDate.toISOString().slice(0, 10) : null,
-          dispatchedAt: o.delivery.dispatchedAt ? o.delivery.dispatchedAt.toISOString() : null,
-          deliveredAt: o.delivery.deliveredAt ? o.delivery.deliveredAt.toISOString() : null,
-          recipientName: o.delivery.recipientName,
-          proofNotes: o.delivery.proofNotes,
-          failureReason: o.delivery.failureReason,
-        }
+      ? (() => {
+          const isOnRoute = o.delivery.status === 'ON_ROUTE';
+          const rawRiderName = o.delivery.driver?.fullName ?? o.delivery.riderName ?? null;
+          const riderFirstName =
+            isOnRoute && rawRiderName ? rawRiderName.trim().split(/\s+/)[0] ?? null : null;
+          const rawRiderPhone = o.delivery.driver?.phone ?? o.delivery.riderPhone ?? null;
+          return {
+            id: o.delivery.id,
+            orderId: o.delivery.orderId,
+            deliveryMode: (o.delivery.deliveryMode === 'PARCEL' ? 'PARCEL' : 'BODA') as DeliveryMode,
+            driverId: customerView ? null : o.delivery.driverId,
+            driverName: customerView ? null : (o.delivery.driver?.fullName ?? null),
+            riderFirstName,
+            riderName: customerView ? null : o.delivery.riderName,
+            riderPhone: customerView ? (isOnRoute ? rawRiderPhone : null) : rawRiderPhone,
+            carrierName: o.delivery.carrierName,
+            parcelReference: o.delivery.parcelReference,
+            stageName: o.delivery.stageName,
+            status: o.delivery.status as NonNullable<OrderDetail['delivery']>['status'],
+            attemptCount: o.delivery.attemptCount,
+            scheduledDate: o.delivery.scheduledDate ? o.delivery.scheduledDate.toISOString().slice(0, 10) : null,
+            assignedAt: o.delivery.assignedAt ? o.delivery.assignedAt.toISOString() : null,
+            dispatchedAt: o.delivery.dispatchedAt ? o.delivery.dispatchedAt.toISOString() : null,
+            deliveredAt: o.delivery.deliveredAt ? o.delivery.deliveredAt.toISOString() : null,
+            completedAt: o.delivery.completedAt ? o.delivery.completedAt.toISOString() : null,
+            customerConfirmedAt: o.delivery.customerConfirmedAt
+              ? o.delivery.customerConfirmedAt.toISOString()
+              : null,
+            recipientName: o.delivery.recipientName,
+            proofNotes: o.delivery.proofNotes,
+            dispatcherNote: customerView ? null : o.delivery.dispatcherNote,
+            failureReason: o.delivery.failureReason,
+          };
+        })()
       : null,
   };
 }
 
 // ─── Delivery Zones ──────────────────────────────────────────────────────────
 
+async function assertUniqueZoneName(name: string, excludeId?: number): Promise<void> {
+  const normalized = name.trim().toLowerCase();
+  const zones = await prisma.deliveryZone.findMany({ select: { id: true, name: true } });
+  const duplicate = zones.find((z) => z.id !== excludeId && z.name.trim().toLowerCase() === normalized);
+  if (duplicate) {
+    throw conflict(`A delivery zone named "${name.trim()}" already exists.`);
+  }
+}
+
 export async function listDeliveryZones(activeOnly = false): Promise<DeliveryZoneItem[]> {
   const rows = await prisma.deliveryZone.findMany({
-    where: activeOnly ? { isActive: true } : {},
+    where: activeOnly ? { isActive: true, feeMinor: { not: null } } : {},
     orderBy: [{ name: 'asc' }, { id: 'asc' }],
   });
   return rows.map(toDeliveryZoneItem);
@@ -248,12 +281,18 @@ export async function createDeliveryZone(
   actorId: number,
   ip?: string,
 ): Promise<DeliveryZoneItem> {
+  const feeMinor = input.feeMinor ?? null;
+  if (input.isActive && (feeMinor === null || feeMinor < 0)) {
+    throw badRequest('Set a delivery fee before activating this zone.');
+  }
+  await assertUniqueZoneName(input.name);
   try {
     const created = await prisma.deliveryZone.create({
       data: {
-        name: input.name,
+        name: input.name.trim(),
+        deliveryMode: input.deliveryMode,
         description: input.description ?? null,
-        feeMinor: input.feeMinor,
+        feeMinor,
         isActive: input.isActive,
       },
     });
@@ -262,7 +301,7 @@ export async function createDeliveryZone(
       action: 'DELIVERY_ZONE_CREATED',
       entity: 'DeliveryZone',
       entityId: created.id,
-      detail: `name=${created.name}, feeMinor=${created.feeMinor}`,
+      detail: `name=${created.name}, deliveryMode=${created.deliveryMode}, feeMinor=${created.feeMinor}, active=${created.isActive}`,
       ipAddress: ip,
     });
     return toDeliveryZoneItem(created);
@@ -280,22 +319,39 @@ export async function updateDeliveryZone(
 ): Promise<DeliveryZoneItem> {
   const existing = await prisma.deliveryZone.findUnique({ where: { id } });
   if (!existing) throw notFound('Delivery zone not found.');
+
+  if (input.name !== undefined) {
+    await assertUniqueZoneName(input.name, id);
+  }
+  const nextIsActive = input.isActive ?? existing.isActive;
+  const nextFeeMinor = input.feeMinor !== undefined ? input.feeMinor : existing.feeMinor;
+  if (nextIsActive && (nextFeeMinor === null || nextFeeMinor < 0)) {
+    throw badRequest('Set a delivery fee before activating this zone.');
+  }
+
   try {
     const updated = await prisma.deliveryZone.update({
       where: { id },
       data: {
-        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+        ...(input.deliveryMode !== undefined ? { deliveryMode: input.deliveryMode } : {}),
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.feeMinor !== undefined ? { feeMinor: input.feeMinor } : {}),
         ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
       },
     });
+    const auditAction =
+      existing.isActive && !updated.isActive
+        ? 'DELIVERY_ZONE_DEACTIVATED'
+        : !existing.isActive && updated.isActive
+          ? 'DELIVERY_ZONE_REACTIVATED'
+          : 'DELIVERY_ZONE_UPDATED';
     await safeAudit({
       userId: actorId,
-      action: 'DELIVERY_ZONE_UPDATED',
+      action: auditAction,
       entity: 'DeliveryZone',
       entityId: updated.id,
-      detail: `name=${updated.name}, feeMinor=${updated.feeMinor}, active=${updated.isActive}`,
+      detail: `name=${updated.name}, deliveryMode=${updated.deliveryMode}, feeMinor=${updated.feeMinor}, active=${updated.isActive}`,
       ipAddress: ip,
     });
     return toDeliveryZoneItem(updated);
@@ -496,12 +552,17 @@ export async function checkoutCustomerOrder(
 
         let deliveryFeeMinor = 0;
         let deliveryZoneId: number | null = null;
+        let deliveryZoneMode: DeliveryMode = 'BODA';
         if (input.fulfilmentMethod === 'FARM_DELIVERY') {
           const zone = await tx.deliveryZone.findUnique({ where: { id: input.deliveryZoneId! } });
           if (!zone) throw notFound('Delivery zone not found.');
           if (!zone.isActive) throw badRequest('Selected delivery zone is inactive.');
+          if (zone.feeMinor === null || zone.feeMinor < 0) {
+            throw badRequest('Delivery fee for this zone is not configured yet. Choose another zone or farm pickup.');
+          }
           deliveryFeeMinor = zone.feeMinor;
           deliveryZoneId = zone.id;
+          deliveryZoneMode = zone.deliveryMode === 'PARCEL' ? 'PARCEL' : 'BODA';
         }
 
         let subtotalMinor = 0;
@@ -554,7 +615,8 @@ export async function checkoutCustomerOrder(
           });
         }
 
-        const totalMinor = subtotalMinor + deliveryFeeMinor;
+        // Customers pay transport directly to the rider or carrier; Ziwani collects product subtotal only.
+        const totalMinor = subtotalMinor;
         const reservationExpiresAt = computeReservationExpiresAt(input.paymentMethod, input.fulfilmentMethod, now);
         const isApprovedCod = input.paymentMethod === 'CASH' && input.fulfilmentMethod === 'FARM_DELIVERY';
         const initialStatus: OrderStatus = isApprovedCod ? 'CONFIRMED' : 'PENDING_PAYMENT';
@@ -604,6 +666,16 @@ export async function checkoutCustomerOrder(
           },
         });
 
+        if (isApprovedCod && input.fulfilmentMethod === 'FARM_DELIVERY') {
+          await tx.delivery.create({
+            data: {
+              orderId: created.id,
+              deliveryMode: deliveryZoneMode,
+              status: 'PENDING',
+            },
+          });
+        }
+
         // Clear cart ONLY after all order items and reservations succeed
         await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
 
@@ -643,7 +715,7 @@ export async function checkoutCustomerOrder(
     });
   }
 
-  return { order: toOrderDetail(outcome.order), deduplicated: outcome.deduplicated };
+  return { order: toOrderDetail(outcome.order, false, true), deduplicated: outcome.deduplicated };
 }
 
 // ─── Order Retrieval & Lifecycle ─────────────────────────────────────────────
@@ -680,7 +752,7 @@ export async function getCustomerOrderById(orderId: number, customerId: number):
     include: ORDER_DETAIL_INCLUDE,
   });
   if (!row) throw notFound('Order not found.');
-  return toOrderDetail(row);
+  return toOrderDetail(row, false, true);
 }
 
 export async function listInternalOrders(
@@ -1051,6 +1123,176 @@ async function fulfillOrderReservationsInTx(
   }
 }
 
+export interface TransitionOrderTxResult {
+  updated: OrderDetailRow;
+  hadVerifiedPayment: boolean;
+  paymentOverrideUsed: boolean;
+  paymentOverrideReasonText: string;
+}
+
+export interface TransitionOrderTxOptions {
+  skipDeliverySync?: boolean;
+  skipPaymentGateForDispatchedOrder?: boolean;
+}
+
+export async function transitionOrderStatusInTx(
+  tx: Prisma.TransactionClient,
+  orderId: number,
+  input: UpdateOrderStatusInput,
+  actorId: number,
+  actorRole: Role,
+  now: Date,
+  options: TransitionOrderTxOptions = {},
+): Promise<TransitionOrderTxResult> {
+  const skipDeliverySync = options.skipDeliverySync ?? false;
+  const skipPaymentGateForDispatchedOrder = options.skipPaymentGateForDispatchedOrder ?? false;
+  let hadVerifiedPayment = false;
+  let paymentOverrideUsed = false;
+  let paymentOverrideReasonText = '';
+
+  const order = await tx.order.findUnique({
+    where: { id: orderId },
+    include: { deliveryZone: { select: { deliveryMode: true } } },
+  });
+  if (!order) throw notFound('Order not found.');
+
+  const currentStatus = order.status as OrderStatus;
+  const allowed = ALLOWED_4C4_TRANSITIONS[currentStatus] ?? [];
+  if (!allowed.includes(input.toStatus)) {
+    throw conflict(`Transition from ${currentStatus} to ${input.toStatus} is not permitted.`);
+  }
+
+  if (
+    (input.toStatus === 'READY_FOR_DISPATCH' ||
+      input.toStatus === 'DISPATCHED' ||
+      (input.toStatus === 'DELIVERED' && !(skipPaymentGateForDispatchedOrder && currentStatus === 'DISPATCHED'))) &&
+    order.paymentStatus !== 'PAID'
+  ) {
+    if (input.paymentOverride) {
+      if (actorRole !== 'ADMIN' && actorRole !== 'MANAGER') {
+        throw forbidden('Only an Admin or Manager may override payment before dispatch.');
+      }
+      const trimmedOverride = input.paymentOverrideReason?.trim() ?? '';
+      if (trimmedOverride.length < 3) {
+        throw badRequest('Enter a written reason (at least 3 characters) to override payment before dispatch.');
+      }
+      paymentOverrideUsed = true;
+      paymentOverrideReasonText = trimmedOverride;
+    } else {
+      throw conflict(
+        'Order must be fully paid before dispatch or handover. An Admin or Manager can override with a written reason.',
+      );
+    }
+  }
+
+  if (input.toStatus === 'CANCELLED') {
+    if (!input.reason || input.reason.trim().length < 3) {
+      throw badRequest('A cancellation reason of at least 3 characters is required.');
+    }
+    const verifiedCount = await tx.paymentTransaction.count({
+      where: { orderId: order.id, status: 'VERIFIED' },
+    });
+    hadVerifiedPayment =
+      verifiedCount > 0 || order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIALLY_PAID';
+    const hasRefundNote =
+      input.refundArranged === true || input.reason.toLowerCase().includes('refund arranged');
+    if (hadVerifiedPayment && !hasRefundNote) {
+      throw badRequest(
+        'This order has verified payments. Confirm that a refund has been arranged before declining or cancelling.',
+      );
+    }
+  }
+
+  const upd = await tx.order.updateMany({
+    where: { id: order.id, status: currentStatus },
+    data: {
+      status: input.toStatus,
+      ...(input.toStatus === 'CONFIRMED' ? { confirmedAt: now } : {}),
+      ...(input.toStatus === 'DELIVERED' ? { completedAt: now } : {}),
+      ...(input.toStatus === 'CANCELLED'
+        ? {
+            cancelledAt: now,
+            cancelledById: actorId,
+            cancellationReason: input.reason!.trim(),
+          }
+        : {}),
+    },
+  });
+  if (upd.count !== 1) throw conflict('Order status changed concurrently; please retry.');
+
+  if (input.toStatus === 'CANCELLED') {
+    const existingDelivery = await tx.delivery.findUnique({ where: { orderId: order.id } });
+    if (existingDelivery) {
+      if (existingDelivery.status === 'ON_ROUTE') {
+        throw conflict('Cannot cancel or decline this order while the rider is on the route. Recall the rider first.');
+      }
+      if (existingDelivery.status !== 'CANCELLED') {
+        await tx.delivery.update({
+          where: { id: existingDelivery.id },
+          data: { status: 'CANCELLED' },
+        });
+      }
+    }
+    await releaseOrderReservationsInTx(tx, order.id, 'RELEASED', now);
+  } else if (input.toStatus === 'DELIVERED') {
+    await fulfillOrderReservationsInTx(tx, order, actorId, now);
+  }
+
+  // Phase 6A: Create Delivery record once when a FARM_DELIVERY order is confirmed; never for FARM_COLLECTION.
+  if (!skipDeliverySync && order.fulfilmentMethod === 'FARM_DELIVERY') {
+    if (input.toStatus === 'CONFIRMED') {
+      const existingDelivery = await tx.delivery.findUnique({ where: { orderId: order.id } });
+      if (!existingDelivery) {
+        await tx.delivery.create({
+          data: {
+            orderId: order.id,
+            deliveryMode: order.deliveryZone?.deliveryMode === 'PARCEL' ? 'PARCEL' : 'BODA',
+            status: 'PENDING',
+          },
+        });
+      }
+    } else if (input.deliveryNote || input.toStatus === 'DISPATCHED' || input.toStatus === 'DELIVERED') {
+      const deliveryStatus =
+        input.toStatus === 'DELIVERED' ? 'DELIVERED' : input.toStatus === 'DISPATCHED' ? 'ON_ROUTE' : undefined;
+      await tx.delivery.upsert({
+        where: { orderId: order.id },
+        create: {
+          orderId: order.id,
+          deliveryMode: order.deliveryZone?.deliveryMode === 'PARCEL' ? 'PARCEL' : 'BODA',
+          status: deliveryStatus ?? 'PENDING',
+          dispatchedAt: input.toStatus === 'DISPATCHED' ? now : null,
+          deliveredAt: input.toStatus === 'DELIVERED' ? now : null,
+          ...(input.toStatus === 'DELIVERED' ? { completedAt: now } : {}),
+          proofNotes: input.deliveryNote?.trim() || null,
+        },
+        update: {
+          ...(deliveryStatus ? { status: deliveryStatus } : {}),
+          ...(input.toStatus === 'DISPATCHED' ? { dispatchedAt: now } : {}),
+          ...(input.toStatus === 'DELIVERED' ? { deliveredAt: now, completedAt: now } : {}),
+          ...(input.deliveryNote !== undefined ? { proofNotes: input.deliveryNote?.trim() || null } : {}),
+        },
+      });
+    }
+  }
+
+  const historyReason = paymentOverrideUsed
+    ? `[Payment override: ${paymentOverrideReasonText}]${input.deliveryNote?.trim() ? ` ${input.deliveryNote.trim()}` : ''}`
+    : input.reason?.trim() || input.deliveryNote?.trim() || null;
+
+  await tx.orderStatusHistory.create({
+    data: {
+      orderId: order.id,
+      fromStatus: currentStatus,
+      toStatus: input.toStatus,
+      actorId,
+      reason: historyReason,
+    },
+  });
+
+  const updated = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_DETAIL_INCLUDE });
+  return { updated, hadVerifiedPayment, paymentOverrideUsed, paymentOverrideReasonText };
+}
+
 export async function transitionOrderStatus(
   orderId: number,
   input: UpdateOrderStatusInput,
@@ -1063,123 +1305,10 @@ export async function transitionOrderStatus(
   }
 
   const now = new Date();
-  let hadVerifiedPayment = false;
-  let paymentOverrideUsed = false;
-  let paymentOverrideReasonText = '';
-
-  const updated = await runWithLockRetry(() =>
-    prisma.$transaction(async (tx) => {
-      const order = await tx.order.findUnique({ where: { id: orderId } });
-      if (!order) throw notFound('Order not found.');
-
-      const currentStatus = order.status as OrderStatus;
-      const allowed = ALLOWED_4C4_TRANSITIONS[currentStatus] ?? [];
-      if (!allowed.includes(input.toStatus)) {
-        throw conflict(`Transition from ${currentStatus} to ${input.toStatus} is not permitted.`);
-      }
-
-      if (
-        (input.toStatus === 'READY_FOR_DISPATCH' ||
-          input.toStatus === 'DISPATCHED' ||
-          input.toStatus === 'DELIVERED') &&
-        order.paymentStatus !== 'PAID'
-      ) {
-        if (input.paymentOverride) {
-          if (actorRole !== 'ADMIN' && actorRole !== 'MANAGER') {
-            throw forbidden('Only an Admin or Manager may override payment before dispatch.');
-          }
-          const trimmedOverride = input.paymentOverrideReason?.trim() ?? '';
-          if (trimmedOverride.length < 3) {
-            throw badRequest('Enter a written reason (at least 3 characters) to override payment before dispatch.');
-          }
-          paymentOverrideUsed = true;
-          paymentOverrideReasonText = trimmedOverride;
-        } else {
-          throw conflict(
-            'Order must be fully paid before dispatch or handover. An Admin or Manager can override with a written reason.',
-          );
-        }
-      }
-
-      if (input.toStatus === 'CANCELLED') {
-        if (!input.reason || input.reason.trim().length < 3) {
-          throw badRequest('A cancellation reason of at least 3 characters is required.');
-        }
-        const verifiedCount = await tx.paymentTransaction.count({
-          where: { orderId: order.id, status: 'VERIFIED' },
-        });
-        hadVerifiedPayment =
-          verifiedCount > 0 || order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIALLY_PAID';
-        const hasRefundNote =
-          input.refundArranged === true || input.reason.toLowerCase().includes('refund arranged');
-        if (hadVerifiedPayment && !hasRefundNote) {
-          throw badRequest(
-            'This order has verified payments. Confirm that a refund has been arranged before declining or cancelling.',
-          );
-        }
-      }
-
-      const upd = await tx.order.updateMany({
-        where: { id: order.id, status: currentStatus },
-        data: {
-          status: input.toStatus,
-          ...(input.toStatus === 'CONFIRMED' ? { confirmedAt: now } : {}),
-          ...(input.toStatus === 'DELIVERED' ? { completedAt: now } : {}),
-          ...(input.toStatus === 'CANCELLED'
-            ? {
-                cancelledAt: now,
-                cancelledById: actorId,
-                cancellationReason: input.reason!.trim(),
-              }
-            : {}),
-        },
-      });
-      if (upd.count !== 1) throw conflict('Order status changed concurrently; please retry.');
-
-      if (input.toStatus === 'CANCELLED') {
-        await releaseOrderReservationsInTx(tx, order.id, 'RELEASED', now);
-      } else if (input.toStatus === 'DELIVERED') {
-        await fulfillOrderReservationsInTx(tx, order, actorId, now);
-      }
-
-      if (input.deliveryNote || input.toStatus === 'DISPATCHED' || input.toStatus === 'DELIVERED') {
-        const deliveryStatus =
-          input.toStatus === 'DELIVERED' ? 'DELIVERED' : input.toStatus === 'DISPATCHED' ? 'IN_TRANSIT' : undefined;
-        await tx.delivery.upsert({
-          where: { orderId: order.id },
-          create: {
-            orderId: order.id,
-            status: deliveryStatus ?? 'PENDING',
-            dispatchedAt: input.toStatus === 'DISPATCHED' ? now : null,
-            deliveredAt: input.toStatus === 'DELIVERED' ? now : null,
-            proofNotes: input.deliveryNote?.trim() || null,
-          },
-          update: {
-            ...(deliveryStatus ? { status: deliveryStatus } : {}),
-            ...(input.toStatus === 'DISPATCHED' ? { dispatchedAt: now } : {}),
-            ...(input.toStatus === 'DELIVERED' ? { deliveredAt: now } : {}),
-            ...(input.deliveryNote !== undefined ? { proofNotes: input.deliveryNote?.trim() || null } : {}),
-          },
-        });
-      }
-
-      const historyReason = paymentOverrideUsed
-        ? `[Payment override: ${paymentOverrideReasonText}]${input.deliveryNote?.trim() ? ` ${input.deliveryNote.trim()}` : ''}`
-        : input.reason?.trim() || input.deliveryNote?.trim() || null;
-
-      await tx.orderStatusHistory.create({
-        data: {
-          orderId: order.id,
-          fromStatus: currentStatus,
-          toStatus: input.toStatus,
-          actorId,
-          reason: historyReason,
-        },
-      });
-
-      return tx.order.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_DETAIL_INCLUDE });
-    }),
+  const txResult = await runWithLockRetry(() =>
+    prisma.$transaction((tx) => transitionOrderStatusInTx(tx, orderId, input, actorId, actorRole, now)),
   );
+  const { updated, hadVerifiedPayment, paymentOverrideUsed, paymentOverrideReasonText } = txResult;
 
   await safeAudit({
     userId: actorId,
@@ -1441,12 +1570,13 @@ export async function rejectOrderPayment(
     });
   }
 
+  const reversedAfterDispatch = updated.status === 'DISPATCHED';
   await safeAudit({
     userId: actorId,
     action: 'PAYMENT_REJECTED',
     entity: 'Order',
     entityId: updated.id,
-    detail: `orderNumber=${updated.orderNumber}, paymentId=${paymentId}, reason=${input.reason.trim()}${maskedExternalRef ? `, code=${maskedExternalRef}` : ''}`,
+    detail: `orderNumber=${updated.orderNumber}, paymentId=${paymentId}, reason=${input.reason.trim()}${maskedExternalRef ? `, code=${maskedExternalRef}` : ''}${reversedAfterDispatch ? ', flag=payment reversed after dispatch' : ''}`,
     ipAddress: ip,
   });
   await safeNotify({

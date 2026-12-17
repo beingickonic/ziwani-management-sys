@@ -1,4 +1,5 @@
 import type {
+  CreateDeliveryZoneInput,
   CreateOrderInput,
   DeliveryZoneItem,
   OrderDetail,
@@ -8,6 +9,7 @@ import type {
   RecordInPersonPaymentInput,
   RejectOrderPaymentInput,
   ReportMpesaPaymentInput,
+  UpdateDeliveryZoneInput,
   UpdateOrderStatusInput,
   VerifyOrderPaymentInput,
 } from '@ziwani/shared';
@@ -29,6 +31,16 @@ function toOrdersQuery(q: Partial<OrderListQuery>): string {
 export const ordersService = {
   listDeliveryZones: () =>
     api<{ zones: DeliveryZoneItem[] }>('/api/delivery-zones').then((r) => r.zones),
+  createDeliveryZone: (input: CreateDeliveryZoneInput) =>
+    api<{ zone: DeliveryZoneItem }>('/api/delivery-zones', {
+      method: 'POST',
+      body: input,
+    }).then((r) => r.zone),
+  updateDeliveryZone: (id: number, input: UpdateDeliveryZoneInput) =>
+    api<{ zone: DeliveryZoneItem }>(`/api/delivery-zones/${id}`, {
+      method: 'PATCH',
+      body: input,
+    }).then((r) => r.zone),
   checkout: (input: CreateOrderInput) =>
     api<{ order: OrderDetail; deduplicated: boolean }>('/api/orders', {
       method: 'POST',
@@ -48,6 +60,11 @@ export const ordersService = {
       method: 'POST',
       body: input,
     }),
+  confirmDelivery: (id: number) =>
+    api<{ order: OrderDetail }>(`/api/orders/mine/${id}/confirm-delivery`, {
+      method: 'POST',
+      body: {},
+    }).then((r) => r.order),
   // Internal (ADMIN, MANAGER, DISPATCHER)
   listInternal: (query: Partial<OrderListQuery> = {}) =>
     api<PaginatedResult<OrderSummary>>(`/api/orders${toOrdersQuery(query)}`),

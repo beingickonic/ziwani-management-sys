@@ -13,6 +13,7 @@ import { ApiError } from '../../lib/api';
 import { eggsService } from '../../services/eggs';
 import { productsService } from '../../services/products';
 import {
+  normalizeAllCapsProductName,
   parseKshToMinor,
   PRODUCT_BASE_UNIT_LABEL,
   PRODUCT_CATEGORY_LABEL,
@@ -124,7 +125,7 @@ export function CreateProductModal({ open, onClose, onCreated }: CreateProductMo
 
     const parsed = createProductSchema.safeParse({
       sku,
-      name,
+      name: normalizeAllCapsProductName(name),
       category,
       description: description.trim() || null,
       imageUrl: imageUrl.trim() || null,

@@ -117,6 +117,22 @@ export async function updateUser(
     throw badRequest('Approve or reject this pending registration first.');
   }
 
+  if (
+    user.role === 'DRIVER' &&
+    (input.status === 'DISABLED' || (input.role !== undefined && input.role !== 'DRIVER'))
+  ) {
+    const activeDeliveries = await prisma.delivery.count({
+      where: { driverId: id, status: { in: ['ASSIGNED', 'ON_ROUTE'] } },
+    });
+    if (activeDeliveries > 0) {
+      throw conflict(
+        `Cannot disable or change role for this driver while they have ${activeDeliveries} active ${
+          activeDeliveries === 1 ? 'delivery' : 'deliveries'
+        } (assigned or on route). Reassign those deliveries first.`,
+      );
+    }
+  }
+
   const data: Prisma.UserUpdateInput = {};
   const changes: string[] = [];
   let revoke = false;

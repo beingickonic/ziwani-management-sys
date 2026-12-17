@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { CartSummary, DeliveryZoneItem, OrderDetail, OrderStatus, OrderSummary, PaymentStatus } from '@ziwani/shared';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../components';
 import { siteConfig } from '../lib/siteConfig';
@@ -18,7 +18,7 @@ vi.mock('../features/auth/AuthContext', () => ({ useAuth: () => useAuthMock() })
 const sampleZone: DeliveryZoneItem = {
   id: 1,
   name: 'Meru Town',
-  description: null,
+  description: 'Boda delivery to your door.',
   feeMinor: 20000,
   isActive: true,
   createdAt: '2026-12-15T00:00:00.000Z',
@@ -58,7 +58,7 @@ const baseOrderDetail: OrderDetail = {
   paymentMethod: 'MPESA_MANUAL',
   subtotalMinor: 45000,
   deliveryFeeMinor: 20000,
-  totalMinor: 65000,
+  totalMinor: 45000,
   verifiedPaidMinor: 0,
   overpaidMinor: 0,
   reservationExpiresAt: '2099-12-16T12:00:00.000Z',
@@ -88,13 +88,13 @@ const baseOrderDetail: OrderDetail = {
   delivery: null,
 };
 
-function renderWithRoutes(initialPath: string) {
+function renderWithRoutes(initialPath: string, phone: string | null = '+254712345678') {
   useAuthMock.mockReturnValue({
     user: {
       id: 12,
       fullName: 'Jane Buyer',
       email: 'jane@example.com',
-      phone: '+254712345678',
+      phone,
       role: 'CUSTOMER',
       status: 'ACTIVE',
     },
@@ -108,6 +108,7 @@ function renderWithRoutes(initialPath: string) {
             <Route path="/home/checkout" element={<CheckoutPage />} />
             <Route path="/home/orders" element={<CustomerOrdersPage />} />
             <Route path="/home/orders/:id" element={<CustomerOrderDetailPage />} />
+            <Route path="/home/deliveries" element={<CustomerOrdersPage />} />
           </Routes>
         </ToastProvider>
       </MemoryRouter>
@@ -135,6 +136,7 @@ describe('Phase 4C.3 Checkout, Orders & Payment Reporting UI', () => {
 
     expect(await screen.findByRole('heading', { name: 'Checkout' })).toBeInTheDocument();
     expect(screen.getAllByText('KSh 450').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Choose a zone')).toBeInTheDocument();
 
     // Missing delivery zone & address shows validation errors and keeps phone
     await user.click(screen.getByRole('button', { name: 'Place order' }));
@@ -144,10 +146,11 @@ describe('Phase 4C.3 Checkout, Orders & Payment Reporting UI', () => {
     expect(checkoutSpy).not.toHaveBeenCalled();
 
     await user.selectOptions(screen.getByLabelText('Delivery zone'), '2');
-    expect(screen.getByText('Free pickup/drop near gate')).toBeInTheDocument();
+    expect(screen.getAllByText('Free pickup/drop near gate').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Free')).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText('Delivery zone'), '1');
+    expect(screen.getByText('KSh 200')).toBeInTheDocument();
     await user.type(screen.getByLabelText('Delivery address, landmark or stage'), 'Plot 5, Makutano');
     await user.click(screen.getByRole('button', { name: 'Place order' }));
 
@@ -281,7 +284,7 @@ describe('Phase 4C.3 Checkout, Orders & Payment Reporting UI', () => {
     await waitFor(() => expect(cancelSpy).toHaveBeenCalledWith(50, 'Ordered by mistake'));
   });
 
-  it('shows Pochi la Biashara payment box with live total after zone change and submits code on confirmation page', async () => {
+  it('shows Pochi la Biashara payment box with Ziwani subtotal separate from zone transport fee and submits code on confirmation page', async () => {
     const checkoutSpy = vi.spyOn(ordersService, 'checkout').mockResolvedValue({
       order: {
         ...baseOrderDetail,
@@ -319,9 +322,11 @@ describe('Phase 4C.3 Checkout, Orders & Payment Reporting UI', () => {
     expect(screen.getByText('Ziwani Poultry Farm')).toBeInTheDocument();
     expect(screen.getByText(/Check that the name shown by M-Pesa matches/i)).toBeInTheDocument();
 
-    // Selecting zone 1 updates exact amount live from KSh 450 to KSh 650 (450 + 200)
+    // Selecting zone 1 shows its description, transport fee KSh 200 separately, and excludes transport from M-Pesa total (KSh 450)
     await user.selectOptions(screen.getByLabelText('Delivery zone'), '1');
-    expect(screen.getAllByText('KSh 650').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Boda delivery to your door.').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('KSh 200')).toBeInTheDocument();
+    expect(screen.getAllByText('KSh 450').length).toBeGreaterThanOrEqual(2);
 
     // Checkout succeeds without entering any M-Pesa code
     await user.type(screen.getByLabelText('Delivery address, landmark or stage'), 'Meru CBD');
@@ -341,7 +346,7 @@ describe('Phase 4C.3 Checkout, Orders & Payment Reporting UI', () => {
         50,
         expect.objectContaining({
           transactionCode: 'POCHI12345',
-          amountMinor: 65000,
+          amountMinor: 45000,
           payerPhone: '254712345678',
         }),
       ),
@@ -350,5 +355,151 @@ describe('Phase 4C.3 Checkout, Orders & Payment Reporting UI', () => {
       (await screen.findAllByText('Thanks. The farm will check your payment and confirm your order.')).length,
     ).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Pending verification')).toBeInTheDocument();
+  });
+
+  it('preselects Farm pickup, disables Delivery, and shows empty-zone message when no active zones exist', async () => {
+    vi.spyOn(ordersService, 'listDeliveryZones').mockResolvedValue([]);
+    renderWithRoutes('/home/checkout');
+
+    expect(await screen.findByRole('heading', { name: 'Checkout' })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `Delivery is not available right now. Choose farm pickup or call the farm on ${siteConfig.phone}.`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delivery' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Farm pickup' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('never falls back to siteConfig.phone when customer profile phone is empty', async () => {
+    renderWithRoutes('/home/checkout', null);
+
+    expect(await screen.findByRole('heading', { name: 'Checkout' })).toBeInTheDocument();
+    const phoneInput = screen.getByLabelText('Contact phone') as HTMLInputElement;
+    expect(phoneInput.value).toBe('');
+    expect(phoneInput.value).not.toBe(siteConfig.phone);
+  });
+
+  it('hides active zones without a fee configured and shows empty-zone message when none qualify', async () => {
+    vi.spyOn(ordersService, 'listDeliveryZones').mockResolvedValue([
+      {
+        ...sampleZone,
+        id: 99,
+        name: 'Unpriced Zone',
+        feeMinor: null,
+        isActive: true,
+      },
+    ]);
+    renderWithRoutes('/home/checkout');
+
+    expect(await screen.findByRole('heading', { name: 'Checkout' })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `Delivery is not available right now. Choose farm pickup or call the farm on ${siteConfig.phone}.`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delivery' })).toBeDisabled();
+  });
+
+  it('shows I have received my order button only for PARCEL orders after HANDED_TO_CARRIER and confirms via dialog', async () => {
+    const parcelHandedOrder: OrderDetail = {
+      ...baseOrderDetail,
+      status: 'DISPATCHED',
+      paymentStatus: 'PAID',
+      deliveryZoneDescription: 'Meru to Chuka parcel.',
+      delivery: {
+        id: 7,
+        orderId: 50,
+        deliveryMode: 'PARCEL',
+        driverId: null,
+        driverName: null,
+        riderFirstName: null,
+        riderName: null,
+        riderPhone: null,
+        carrierName: 'Meru Shuttle',
+        parcelReference: 'MS-10',
+        stageName: 'Chuka',
+        status: 'HANDED_TO_CARRIER',
+        attemptCount: 0,
+        scheduledDate: null,
+        assignedAt: null,
+        dispatchedAt: '2026-12-17T08:00:00.000Z',
+        deliveredAt: null,
+        completedAt: null,
+        customerConfirmedAt: null,
+        recipientName: null,
+        proofNotes: null,
+        dispatcherNote: null,
+        failureReason: null,
+      },
+    };
+    const bodaOrder: OrderDetail = {
+      ...parcelHandedOrder,
+      delivery: { ...parcelHandedOrder.delivery!, deliveryMode: 'BODA', status: 'ON_ROUTE', riderFirstName: 'Peter', riderPhone: '+254711222333' },
+    };
+
+    const getMineSpy = vi.spyOn(ordersService, 'getMine').mockResolvedValueOnce(bodaOrder);
+    const v1 = renderWithRoutes('/home/orders/50');
+    expect(await screen.findByText(/Peter/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'I have received my order' })).not.toBeInTheDocument();
+    v1.unmount();
+
+    getMineSpy.mockResolvedValueOnce(parcelHandedOrder);
+    const confirmSpy = vi.spyOn(ordersService, 'confirmDelivery').mockResolvedValue({
+      ...parcelHandedOrder,
+      status: 'DELIVERED',
+      delivery: {
+        ...parcelHandedOrder.delivery!,
+        status: 'COLLECTED',
+        customerConfirmedAt: '2026-12-17T09:00:00.000Z',
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    renderWithRoutes('/home/orders/50');
+
+    const btn = await screen.findByRole('button', { name: 'I have received my order' });
+    await user.click(btn);
+    expect(await screen.findByText('Confirm parcel received')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Yes, I received it' }));
+
+    await waitFor(() => expect(confirmSpy).toHaveBeenCalledWith(50));
+    expect((await screen.findAllByText('Delivered')).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('redirects /home/deliveries to /home/orders (My orders)', async () => {
+    vi.spyOn(ordersService, 'listMine').mockResolvedValueOnce({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 20,
+    });
+    function LocationEcho() {
+      const loc = useLocation();
+      return <span data-testid="loc-path">{loc.pathname}</span>;
+    }
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <ToastProvider>
+          <MemoryRouter initialEntries={['/home/deliveries']}>
+            <Routes>
+              <Route path="/home/deliveries" element={<Navigate to="/home/orders" replace />} />
+              <Route
+                path="/home/orders"
+                element={
+                  <>
+                    <LocationEcho />
+                    <CustomerOrdersPage />
+                  </>
+                }
+              />
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByTestId('loc-path')).toHaveTextContent('/home/orders');
+    expect(await screen.findByText('My orders')).toBeInTheDocument();
   });
 });

@@ -15,11 +15,14 @@
     "test": "npm run test -w shared && npm run test -w server && npm run test -w client",
     "db:migrate": "npm run db:migrate -w server",
     "db:seed": "npm run db:seed -w server",
-    "zones:import": "tsx server/scripts/import-delivery-zones.ts"
+    "zones:import": "tsx server/scripts/import-delivery-zones.ts",
+    "brand:optimize": "node scripts/optimize-brand-images.mjs",
+    "brand:logo": "node scripts/generate-logo-assets.mjs"
   },
   "devDependencies": {
     "concurrently": "^10.1.0",
-    "playwright-core": "^1.66.0"
+    "playwright-core": "^1.66.0",
+    "sharp": "^0.35.6"
   },
   "engines": {
     "node": ">=26.15.0",

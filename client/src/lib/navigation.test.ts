@@ -13,19 +13,19 @@ describe('role-aware navigation', () => {
   it('hides money and sales from workers', () => {
     expect(labels('WORKER')).toEqual(['Today', 'Houses', 'Flocks', 'Eggs', 'Feed', 'Health']);
   });
-  it('gives dispatchers only orders and deliveries', () => {
-    expect(labels('DISPATCHER')).toEqual(['Orders', 'Deliveries']);
+  it('gives dispatchers orders, deliveries, and delivery zones', () => {
+    expect(labels('DISPATCHER')).toEqual(['Orders', 'Deliveries', 'Delivery zones']);
   });
-  it('gives customers portal navigation and drivers a single page', () => {
+  it('gives customers portal navigation without Deliveries and drivers a single page', () => {
     expect(labels('CUSTOMER')).toEqual([
       'Home',
       'Products',
       'My Orders',
-      'Deliveries',
       'Notifications',
       'My Account',
       'Help & Support',
     ]);
+    expect(labels('CUSTOMER')).not.toContain('Deliveries');
     expect(labels('DRIVER')).toEqual(['My deliveries']);
   });
   it('bottom bar for admin has Today, Records, Orders, Reports and the rest under More', () => {

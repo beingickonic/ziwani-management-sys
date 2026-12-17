@@ -14,6 +14,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../lib/asyncHandler';
 import { requireAuth, requireRole } from '../middleware/auth';
+import { confirmCustomerParcelDelivery } from '../services/delivery.service';
 import {
   cancelCustomerOrder,
   checkoutCustomerOrder,
@@ -121,6 +122,15 @@ ordersRouter.post(
     const input = reportMpesaPaymentSchema.parse(req.body);
     const result = await reportCustomerMpesaPayment(id, req.auth!.user.id, input, req.ip);
     res.status(result.deduplicated ? 200 : 201).json(result);
+  }),
+);
+
+ordersRouter.post(
+  '/mine/:id/confirm-delivery',
+  requireRole('CUSTOMER'),
+  asyncHandler(async (req, res) => {
+    const id = idParam.parse(req.params.id);
+    res.json({ order: await confirmCustomerParcelDelivery(id, req.auth!.user.id, req.ip) });
   }),
 );
 

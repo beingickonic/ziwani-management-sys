@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import {
+  DELIVERY_FAILURE_REASONS,
+  DELIVERY_MODES,
+  DELIVERY_STATUSES,
   FEED_MOVEMENT_TYPES,
   FINANCE_ENTRY_TYPES,
   FINANCE_SOURCE_TYPES,
@@ -1427,23 +1430,43 @@ export type CartUpsertItemInput = z.infer<typeof cartUpsertItemSchema>;
 export const createDeliveryZoneSchema = z
   .object({
     name: z.string({ required_error: 'Enter zone name' }).trim().min(2).max(80),
+    deliveryMode: z.enum(DELIVERY_MODES).default('BODA'),
     description: z.string().trim().max(300).optional().nullable(),
-    feeMinor: z.coerce.number().int('Fee must be integer minor units').min(0).max(10_000_000),
+    feeMinor: z.coerce.number().int('Fee must be integer minor units').min(0).max(10_000_000).nullable().optional(),
     isActive: z.boolean().default(true),
   })
-  .strict();
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.isActive && (v.feeMinor === null || v.feeMinor === undefined)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['feeMinor'],
+        message: 'Set a delivery fee before activating this zone.',
+      });
+    }
+  });
 export type CreateDeliveryZoneInput = z.infer<typeof createDeliveryZoneSchema>;
 
 export const updateDeliveryZoneSchema = z
   .object({
     name: z.string().trim().min(2).max(80).optional(),
+    deliveryMode: z.enum(DELIVERY_MODES).optional(),
     description: z.string().trim().max(300).optional().nullable(),
-    feeMinor: z.coerce.number().int('Fee must be integer minor units').min(0).max(10_000_000).optional(),
+    feeMinor: z.coerce.number().int('Fee must be integer minor units').min(0).max(10_000_000).nullable().optional(),
     isActive: z.boolean().optional(),
   })
   .strict()
   .refine((v) => Object.values(v).some((val) => val !== undefined), {
     message: 'Provide at least one delivery zone field to update.',
+  })
+  .superRefine((v, ctx) => {
+    if (v.isActive === true && v.feeMinor === null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['feeMinor'],
+        message: 'Set a delivery fee before activating this zone.',
+      });
+    }
   });
 export type UpdateDeliveryZoneInput = z.infer<typeof updateDeliveryZoneSchema>;
 
@@ -1634,13 +1657,6 @@ export const recordDeliveryProofSchema = z
   .strict();
 export type RecordDeliveryProofInput = z.infer<typeof recordDeliveryProofSchema>;
 
-export const failDeliverySchema = z
-  .object({
-    failureReason: z.string({ required_error: 'Enter failure reason' }).trim().min(3).max(300),
-  })
-  .strict();
-export type FailDeliveryInput = z.infer<typeof failDeliverySchema>;
-
 // ─── Phase 5A: Finance ───────────────────────────────────────────────────────
 
 export const financeEntryTypeSchema = z.enum(FINANCE_ENTRY_TYPES);
@@ -1735,3 +1751,105 @@ export const financeSummaryQuerySchema = z.object({
   year: z.coerce.number().int().min(2000).max(2100).optional(),
 });
 export type FinanceSummaryQuery = z.infer<typeof financeSummaryQuerySchema>;
+
+// ─── Phase 6A: Dispatch & Drivers ────────────────────────────────────────────
+
+export const deliveryListQuerySchema = z.object({
+  tab: z.enum(['READY', 'ON_THE_WAY', 'DONE', 'PROBLEMS']).optional(),
+  status: z.enum(DELIVERY_STATUSES).optional(),
+  deliveryMode: z.enum(DELIVERY_MODES).optional(),
+  zoneId: z.coerce.number().int().positive().optional(),
+  driverId: z.coerce.number().int().positive().optional(),
+  date: isoDateStringSchema.optional(),
+  stale: z
+    .union([z.boolean(), z.enum(['true', 'false']).transform((v) => v === 'true')])
+    .optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+export type DeliveryListQuery = z.infer<typeof deliveryListQuerySchema>;
+
+export const assignDeliverySchema = z
+  .object({
+    driverId: z.coerce.number().int().positive().optional(),
+    riderName: z.string().trim().min(2, 'Enter rider name').max(80).optional(),
+    riderPhone: z.string().trim().optional(),
+    dispatcherNote: z.string().trim().max(300).optional().nullable(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    const hasDriver = v.driverId !== undefined;
+    const hasOutside = Boolean(v.riderName) || Boolean(v.riderPhone);
+    if (hasDriver && hasOutside) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Choose either a registered driver or an outside rider, not both.',
+      });
+      return;
+    }
+    if (!hasDriver && !hasOutside) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Select a driver or enter an outside rider name and phone.',
+      });
+      return;
+    }
+    if (hasOutside) {
+      if (!v.riderName || v.riderName.trim().length < 2) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['riderName'], message: 'Enter outside rider name.' });
+      }
+      if (!v.riderPhone || !normalizeKenyanMobilePhone(v.riderPhone)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['riderPhone'],
+          message: 'Enter a valid Kenyan mobile number (07XX, 01XX, or +254...).',
+        });
+      }
+    }
+  });
+export type AssignDeliveryInput = z.infer<typeof assignDeliverySchema>;
+
+export const startDeliverySchema = z
+  .object({
+    paymentOverride: z.boolean().optional(),
+    paymentOverrideReason: z.string().trim().max(300).optional(),
+    dispatcherNote: z.string().trim().max(300).optional().nullable(),
+  })
+  .strict();
+export type StartDeliveryInput = z.infer<typeof startDeliverySchema>;
+
+export const markDeliveredSchema = z
+  .object({
+    recipientName: z.string().trim().max(120).optional().nullable(),
+    proofNotes: z.string().trim().max(300).optional().nullable(),
+  })
+  .strict();
+export type MarkDeliveredInput = z.infer<typeof markDeliveredSchema>;
+
+export const failDeliverySchema = z
+  .object({
+    reason: z.enum(DELIVERY_FAILURE_REASONS, { required_error: 'Choose a failure reason' }),
+    note: z.string().trim().max(300).optional().nullable(),
+  })
+  .strict();
+export type FailDeliveryInput = z.infer<typeof failDeliverySchema>;
+
+export const handToCarrierSchema = z
+  .object({
+    carrierName: z.string({ required_error: 'Enter carrier name' }).trim().min(2).max(80),
+    parcelReference: z.string({ required_error: 'Enter parcel reference' }).trim().min(2).max(80),
+    stageName: z.string({ required_error: 'Enter stage name' }).trim().min(2).max(80),
+    paymentOverride: z.boolean().optional(),
+    paymentOverrideReason: z.string().trim().max(300).optional(),
+    dispatcherNote: z.string().trim().max(300).optional().nullable(),
+  })
+  .strict();
+export type HandToCarrierInput = z.infer<typeof handToCarrierSchema>;
+
+export const markCollectedSchema = z
+  .object({
+    recipientName: z.string().trim().max(120).optional().nullable(),
+    proofNotes: z.string().trim().max(300).optional().nullable(),
+  })
+  .strict();
+export type MarkCollectedInput = z.infer<typeof markCollectedSchema>;

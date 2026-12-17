@@ -58,6 +58,8 @@ export function CustomerOrderDetailPage() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [confirmParcelOpen, setConfirmParcelOpen] = useState(false);
+  const [confirmParcelError, setConfirmParcelError] = useState<string | null>(null);
 
   const orderQuery = useQuery({
     queryKey: ['customer-order', orderId],
@@ -99,6 +101,20 @@ export function CustomerOrderDetailPage() {
     },
     onError: (err) => {
       setCancelError(err instanceof ApiError ? err.message : 'Could not cancel order.');
+    },
+  });
+
+  const confirmDeliveryMutation = useMutation({
+    mutationFn: () => ordersService.confirmDelivery(orderId),
+    onSuccess: (updated) => {
+      setConfirmParcelError(null);
+      setConfirmParcelOpen(false);
+      queryClient.setQueryData(['customer-order', orderId], updated);
+      void queryClient.invalidateQueries({ queryKey: ['customer-orders'] });
+      toast.show('Parcel receipt confirmed');
+    },
+    onError: (err) => {
+      setConfirmParcelError(err instanceof ApiError ? err.message : 'Could not confirm receipt.');
     },
   });
 
@@ -325,7 +341,45 @@ export function CustomerOrderDetailPage() {
                   <dd className="mt-xs text-ink">{order.notes}</dd>
                 </div>
               ) : null}
+              {order.delivery?.status === 'ON_ROUTE' && order.delivery.riderFirstName ? (
+                <div className="sm:col-span-2">
+                  <dt className="text-label-sm text-ink-muted">Rider on the way</dt>
+                  <dd className="mt-xs text-ink">
+                    {order.delivery.riderFirstName}
+                    {order.delivery.riderPhone ? (
+                      <>
+                        {' · '}
+                        <a
+                          href={`tel:${order.delivery.riderPhone.replace(/\s+/g, '')}`}
+                          className="font-medium text-pine underline"
+                        >
+                          {order.delivery.riderPhone}
+                        </a>
+                      </>
+                    ) : null}
+                  </dd>
+                </div>
+              ) : null}
+              {order.delivery?.deliveryMode === 'PARCEL' && order.delivery.carrierName ? (
+                <div className="sm:col-span-2">
+                  <dt className="text-label-sm text-ink-muted">Parcel details</dt>
+                  <dd className="mt-xs text-ink">
+                    {order.delivery.carrierName}
+                    {order.delivery.parcelReference ? ` · Ref ${order.delivery.parcelReference}` : ''}
+                    {order.delivery.stageName ? ` · ${order.delivery.stageName} stage` : ''}
+                  </dd>
+                </div>
+              ) : null}
             </dl>
+            {order.delivery?.deliveryMode === 'PARCEL' &&
+            order.delivery.status === 'HANDED_TO_CARRIER' &&
+            !order.delivery.customerConfirmedAt ? (
+              <div className="mt-md border-t border-border pt-md">
+                <Button onClick={() => setConfirmParcelOpen(true)}>
+                  I have received my order
+                </Button>
+              </div>
+            ) : null}
           </Panel>
 
           {/* Report Payment Panel (MPESA_MANUAL only) */}
@@ -433,6 +487,45 @@ export function CustomerOrderDetailPage() {
             error={cancelError ?? undefined}
             onChange={(e) => setCancelReason(e.target.value)}
           />
+        </div>
+      </Modal>
+
+      <Modal
+        open={confirmParcelOpen}
+        onClose={() => {
+          setConfirmParcelOpen(false);
+          setConfirmParcelError(null);
+        }}
+        title="Confirm parcel received"
+      >
+        <div className="flex flex-col gap-md">
+          <p className="text-body-md text-ink-muted">
+            Confirm that you have collected your parcel for order {order.orderNumber} from the stage.
+          </p>
+          {confirmParcelError ? (
+            <p role="alert" className="text-body-sm text-brick-text">
+              {confirmParcelError}
+            </p>
+          ) : null}
+          <div className="flex justify-end gap-sm">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setConfirmParcelOpen(false);
+                setConfirmParcelError(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={confirmDeliveryMutation.isPending}
+              onClick={() => confirmDeliveryMutation.mutate()}
+            >
+              {confirmDeliveryMutation.isPending ? 'Confirming...' : 'Yes, I received it'}
+            </Button>
+          </div>
         </div>
       </Modal>
     </div>

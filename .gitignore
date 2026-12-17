@@ -14,3 +14,6 @@ coverage/
 mobile/android/
 mobile/ios/
 scratch/
+/*.jpg
+/*.jpeg
+/*.png

@@ -69,6 +69,16 @@ export function minorToKshInput(minor: number): string {
   return cents === 0 ? String(shillings) : `${shillings}.${String(cents).padStart(2, '0')}`;
 }
 
+export function normalizeAllCapsProductName(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return trimmed;
+  const hasLetters = /[a-zA-Z]/.test(trimmed);
+  if (hasLetters && trimmed === trimmed.toUpperCase() && trimmed !== trimmed.toLowerCase()) {
+    return trimmed.charAt(0).toUpperCase() + trimmed.slice(1).toLowerCase();
+  }
+  return trimmed;
+}
+
 export function createClientIdempotencyKey(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `${prefix}-${crypto.randomUUID()}`;

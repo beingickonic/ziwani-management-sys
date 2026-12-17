@@ -1,4 +1,5 @@
 import type {
+  DeliveryMode,
   EggGrade,
   FeedMovementType,
   FlockEventType,
@@ -1083,8 +1084,9 @@ export interface CartSummary {
 export interface DeliveryZoneItem {
   id: number;
   name: string;
+  deliveryMode?: DeliveryMode;
   description: string | null;
-  feeMinor: number;
+  feeMinor: number | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -1153,15 +1155,101 @@ export interface RefundItem {
 export interface DeliveryItem {
   id: number;
   orderId: number;
+  deliveryMode: DeliveryMode;
   driverId: number | null;
   driverName: string | null;
+  riderFirstName: string | null;
+  riderName: string | null;
+  riderPhone: string | null;
+  carrierName: string | null;
+  parcelReference: string | null;
+  stageName: string | null;
   status: import('./constants').DeliveryStatus;
+  attemptCount: number;
   scheduledDate: string | null;
+  assignedAt: string | null;
   dispatchedAt: string | null;
   deliveredAt: string | null;
+  completedAt: string | null;
+  customerConfirmedAt: string | null;
   recipientName: string | null;
   proofNotes: string | null;
+  dispatcherNote: string | null;
   failureReason: string | null;
+}
+
+export interface DispatchDeliveryItem {
+  id: number;
+  orderId: number;
+  orderNumber: string;
+  orderStatus: import('./constants').OrderStatus;
+  paymentStatus: import('./constants').PaymentStatus;
+  deliveryMode: DeliveryMode;
+  status: import('./constants').DeliveryStatus;
+  zoneId: number | null;
+  zoneName: string | null;
+  zoneDescription: string | null;
+  deliveryFeeMinor: number;
+  customerName: string;
+  customerPhone: string | null;
+  deliveryAddress: string | null;
+  driverId: number | null;
+  driverName: string | null;
+  riderName: string | null;
+  riderPhone: string | null;
+  carrierName: string | null;
+  parcelReference: string | null;
+  stageName: string | null;
+  attemptCount: number;
+  failureReason: string | null;
+  dispatcherNote: string | null;
+  assignedAt: string | null;
+  dispatchedAt: string | null;
+  deliveredAt: string | null;
+  completedAt: string | null;
+  customerConfirmedAt: string | null;
+  createdAt: string;
+  paymentReversedAfterDispatch?: boolean;
+  items: Array<{
+    productId: number;
+    name: string;
+    saleUnitLabel: string;
+    quantityUnits: number;
+  }>;
+}
+
+export interface DriverDeliveryItem {
+  id: number;
+  orderId: number;
+  orderNumber: string;
+  deliveryMode: DeliveryMode;
+  status: import('./constants').DeliveryStatus;
+  zoneName: string | null;
+  zoneDescription: string | null;
+  deliveryFeeMinor: number;
+  customerName: string;
+  customerFirstName: string;
+  customerPhone: string | null;
+  deliveryAddress: string | null;
+  dispatcherNote: string | null;
+  attemptCount: number;
+  failureReason: string | null;
+  assignedAt: string | null;
+  dispatchedAt: string | null;
+  deliveredAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  items: Array<{
+    name: string;
+    saleUnitLabel: string;
+    quantityUnits: number;
+  }>;
+}
+
+export interface ActiveDriverOption {
+  id: number;
+  fullName: string;
+  phone: string | null;
 }
 
 export interface OrderSummary {

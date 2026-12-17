@@ -190,7 +190,7 @@ describe('Phase 4C.2 Cart, Order Creation & Stock Reservation Backend', () => {
       paymentStatus: 'UNPAID',
       subtotalMinor: 75000, // 2*30000 + 1*15000
       deliveryFeeMinor: 20000,
-      totalMinor: 95000,
+      totalMinor: 75000, // Customer pays transport directly to rider/carrier
     });
     expect(okOrder.body.order.reservationExpiresAt).not.toBeNull();
     // Cart cleared after success, physical availableUnits unchanged, reservedUnits updated, zero fake movements!
@@ -1108,7 +1108,10 @@ describe('Phase 4C.4 Admin Order Handling & Manual Payment Verification', () => 
       deliveryNote: 'Ready at farm gate',
     });
     expect(dispRes.status).toBe(200);
-    expect(dispRes.body.order.delivery.proofNotes).toBe('Ready at farm gate');
+    expect(dispRes.body.order.delivery).toBeNull();
+    expect(
+      dispRes.body.order.statusHistory.some((h: { reason: string | null }) => h.reason === 'Ready at farm gate'),
+    ).toBe(true);
 
     const delRes = await d.patch(`/api/orders/${ord.id}/status`).send({ toStatus: 'DELIVERED' });
     expect(delRes.status).toBe(200);
@@ -1839,5 +1842,197 @@ describe('Phase 4C.5 Pochi la Biashara & payerPhone', () => {
       idempotencyKey: '4c5-idem-phone',
     });
     expect(mismatch.status).toBe(409);
+  });
+});
+
+describe('Phase 6A Delivery Zones Checkout Guard', () => {
+  beforeEach(async () => {
+    await resetDb();
+  });
+
+  it('returns active zones with deliveryMode, excludes inactive zones for CUSTOMER, and blocks checkout on unconfigured fee zones', async () => {
+    const admin = await makeUser({ role: 'ADMIN' });
+    const cust = await makeUser({ role: 'CUSTOMER' });
+    const a = await signInAgent(admin.email);
+    const c = await signInAgent(cust.email);
+
+    const { importDeliveryZones } = await import('../scripts/import-delivery-zones');
+    await importDeliveryZones({ nodeEnv: 'development', force: false });
+
+    const custRes = await c.get('/api/delivery-zones');
+    expect(custRes.status).toBe(200);
+    // Only Chuka has a configured fee (15000); the 8 null-fee zones are hidden from CUSTOMER checkout
+    expect(custRes.body.zones).toHaveLength(1);
+
+    const chuka = custRes.body.zones[0];
+    expect(chuka).toMatchObject({ name: 'Chuka', deliveryMode: 'PARCEL', feeMinor: 15000, isActive: true });
+
+    // Deactivate Chuka -> excluded for CUSTOMER, still visible to ADMIN
+    await a.patch(`/api/delivery-zones/${chuka.id}`).send({ isActive: false });
+    const custAfterDeactivate = await c.get('/api/delivery-zones');
+    expect(custAfterDeactivate.body.zones).toHaveLength(0);
+
+    const adminZones = await a.get('/api/delivery-zones');
+    expect(adminZones.body.zones).toHaveLength(9);
+
+    // Checkout against an unconfigured zone (feeMinor = null) is rejected with 400
+    const nkubu = adminZones.body.zones.find((z: { name: string }) => z.name === 'Nkubu');
+    const prod = (
+      await a.post('/api/products').send({
+        sku: 'ZONE-CHK-1',
+        name: 'Manure Pack',
+        category: 'MANURE',
+        saleUnitLabel: 'Bag',
+        baseUnitType: 'UNITS',
+        unitPriceMinor: 45000,
+        isActive: true,
+        isCustomerVisible: true,
+      })
+    ).body.product;
+    const allocRes = await a.post(`/api/products/${prod.id}/allocations`).send({
+      movementType: 'ALLOCATE_IN',
+      quantityUnits: 5,
+      movementDate: '2026-12-14',
+      idempotencyKey: 'zone-chk-alloc',
+      reason: 'Zone test stock',
+    });
+    expect(allocRes.status).toBe(201);
+    const cartRes = await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    expect(cartRes.status).toBe(200);
+
+    const badCheckout = await c.post('/api/orders').send({
+      fulfilmentMethod: 'FARM_DELIVERY',
+      paymentMethod: 'MPESA_MANUAL',
+      deliveryZoneId: nkubu.id,
+      deliveryAddress: 'Nkubu Stage',
+      deliveryPhone: '+254712345678',
+      idempotencyKey: 'zone-chk-unconfigured',
+    });
+    expect(badCheckout.status).toBe(400);
+    expect(badCheckout.body.error).toMatch(/not configured yet/i);
+  });
+
+  it('prevents activating a delivery zone without a fee', async () => {
+    const admin = await makeUser({ role: 'ADMIN' });
+    const manager = await makeUser({ role: 'MANAGER' });
+    const a = await signInAgent(admin.email);
+    const m = await signInAgent(manager.email);
+
+    const activeNoFee = await a.post('/api/delivery-zones').send({
+      name: 'Gitoro',
+      deliveryMode: 'BODA',
+      feeMinor: null,
+      isActive: true,
+    });
+    expect(activeNoFee.status).toBe(400);
+
+    const inactiveNoFee = await a.post('/api/delivery-zones').send({
+      name: 'Gitoro',
+      deliveryMode: 'BODA',
+      description: 'Boda delivery to your door.',
+      feeMinor: null,
+      isActive: false,
+    });
+    expect(inactiveNoFee.status).toBe(201);
+
+    const activateNoFee = await m.patch(`/api/delivery-zones/${inactiveNoFee.body.zone.id}`).send({ isActive: true });
+    expect(activateNoFee.status).toBe(400);
+  });
+
+  it('hides delivery zones with no fee from customer checkout', async () => {
+    const admin = await makeUser({ role: 'ADMIN' });
+    const cust = await makeUser({ role: 'CUSTOMER' });
+    const a = await signInAgent(admin.email);
+    const c = await signInAgent(cust.email);
+
+    await a.post('/api/delivery-zones').send({
+      name: 'Gitoro',
+      deliveryMode: 'BODA',
+      feeMinor: null,
+      isActive: false,
+    });
+
+    const custZones = await c.get('/api/delivery-zones');
+    expect(custZones.status).toBe(200);
+    expect(custZones.body.zones).toHaveLength(0);
+  });
+
+  it('lets ADMIN and MANAGER rename a zone and enforces case-insensitive uniqueness', async () => {
+    const admin = await makeUser({ role: 'ADMIN' });
+    const manager = await makeUser({ role: 'MANAGER' });
+    const a = await signInAgent(admin.email);
+    const m = await signInAgent(manager.email);
+
+    const created = await a.post('/api/delivery-zones').send({
+      name: 'Gitoro',
+      deliveryMode: 'BODA',
+      feeMinor: 20000,
+      isActive: true,
+    });
+    expect(created.status).toBe(201);
+
+    const renamed = await m.patch(`/api/delivery-zones/${created.body.zone.id}`).send({ name: 'Gitoro Area' });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.zone.name).toBe('Gitoro Area');
+
+    const dup = await a.post('/api/delivery-zones').send({
+      name: 'gitoro area',
+      feeMinor: 10000,
+      isActive: true,
+    });
+    expect(dup.status).toBe(409);
+  });
+
+  it('lets ADMIN and MANAGER set a zone fee and activate it for checkout', async () => {
+    const admin = await makeUser({ role: 'ADMIN' });
+    const manager = await makeUser({ role: 'MANAGER' });
+    const cust = await makeUser({ role: 'CUSTOMER' });
+    const a = await signInAgent(admin.email);
+    const m = await signInAgent(manager.email);
+    const c = await signInAgent(cust.email);
+
+    const created = await a.post('/api/delivery-zones').send({
+      name: 'Kithoka',
+      deliveryMode: 'BODA',
+      feeMinor: null,
+      isActive: false,
+    });
+    expect(created.status).toBe(201);
+
+    const updated = await m.patch(`/api/delivery-zones/${created.body.zone.id}`).send({
+      feeMinor: 25000,
+      isActive: true,
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.body.zone).toMatchObject({ feeMinor: 25000, isActive: true });
+
+    const custZones = await c.get('/api/delivery-zones');
+    expect(custZones.body.zones).toHaveLength(1);
+    expect(custZones.body.zones[0].name).toBe('Kithoka');
+  });
+
+  it('keeps DISPATCHER read-only on delivery zones', async () => {
+    const admin = await makeUser({ role: 'ADMIN' });
+    const dispatcher = await makeUser({ role: 'DISPATCHER' });
+    const a = await signInAgent(admin.email);
+    const d = await signInAgent(dispatcher.email);
+
+    const created = await a.post('/api/delivery-zones').send({
+      name: 'Ruiri',
+      feeMinor: 20000,
+      isActive: true,
+    });
+    expect((await d.get('/api/delivery-zones')).status).toBe(200);
+    expect((await d.post('/api/delivery-zones').send({ name: 'New', feeMinor: 10000 })).status).toBe(403);
+    expect((await d.patch(`/api/delivery-zones/${created.body.zone.id}`).send({ feeMinor: 30000 })).status).toBe(403);
+  });
+
+  it('returns 403 for WORKER on all delivery zone endpoints', async () => {
+    const worker = await makeUser({ role: 'WORKER' });
+    const w = await signInAgent(worker.email);
+
+    expect((await w.get('/api/delivery-zones')).status).toBe(403);
+    expect((await w.post('/api/delivery-zones').send({ name: 'Nope', feeMinor: 10000 })).status).toBe(403);
+    expect((await w.patch('/api/delivery-zones/1').send({ feeMinor: 10000 })).status).toBe(403);
   });
 });

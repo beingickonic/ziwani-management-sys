@@ -1,12 +1,12 @@
 import { Menu, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { buttonClasses, IconButton } from '../../components';
+import { BrandLogo, buttonClasses, IconButton } from '../../components';
 import { siteConfig } from '../../lib/siteConfig';
 
 const links = [
   { href: '#features', label: 'Features' },
-  { href: '#who-uses-it', label: 'Who uses it' },
+  { href: '#how-it-works', label: 'How it works' },
   { href: '#contact', label: 'Contact' },
 ];
 
@@ -15,9 +15,8 @@ export function LandingHeader() {
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-paper">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-lg px-lg lg:px-xl">
-        <Link to="/" className="rounded-control text-section-title text-pine">
-          Ziwani Management
-          <span className="sr-only">, {siteConfig.farmName}</span>
+        <Link to="/" className="rounded-control p-2">
+          <BrandLogo variant="color" height={40} alt="Ziwani Management" />
         </Link>
         <nav aria-label="Primary" className="hidden items-center gap-xl lg:flex">
           {links.map((l) => (

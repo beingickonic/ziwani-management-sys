@@ -825,14 +825,20 @@ model CartItem {
   @@index([productId])
 }
 
+enum DeliveryMode {
+  BODA
+  PARCEL
+}
+
 model DeliveryZone {
-  id          Int      @id @default(autoincrement())
-  name        String   @unique
-  description String?
-  feeMinor    Int
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           Int          @id @default(autoincrement())
+  name         String       @unique
+  deliveryMode DeliveryMode @default(BODA)
+  description  String?
+  feeMinor     Int?
+  isActive     Boolean      @default(true)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
 
   orders Order[]
 }
@@ -993,20 +999,33 @@ model Refund {
 }
 
 model Delivery {
-  id            Int       @id @default(autoincrement())
-  orderId       Int       @unique
-  driverId      Int?
-  assignedById  Int?
-  /// PENDING | ASSIGNED | IN_TRANSIT | DELIVERED | FAILED
-  status        String
-  scheduledDate DateTime?
-  dispatchedAt  DateTime?
-  deliveredAt   DateTime?
-  recipientName String?
-  proofNotes    String?
-  failureReason String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id              Int          @id @default(autoincrement())
+  orderId         Int          @unique
+  deliveryMode    DeliveryMode @default(BODA)
+  driverId        Int?
+  assignedById    Int?
+  riderName       String?
+  riderPhone      String?
+  carrierName     String?
+  parcelReference String?
+  stageName       String?
+  /// BODA: PENDING | ASSIGNED | ON_ROUTE | DELIVERED | FAILED
+  /// PARCEL: PENDING | HANDED_TO_CARRIER | COLLECTED | FAILED
+  status          String
+  attemptCount    Int          @default(0)
+  scheduledDate   DateTime?
+  assignedAt      DateTime?
+  dispatchedAt        DateTime?
+  deliveredAt         DateTime?
+  completedAt         DateTime?
+  customerConfirmedAt DateTime?
+  customerRating      Int?
+  recipientName       String?
+  proofNotes      String?
+  dispatcherNote  String?
+  failureReason   String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
 
   order      Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
   driver     User? @relation("DeliveryDriver", fields: [driverId], references: [id], onDelete: Restrict)
@@ -1014,6 +1033,7 @@ model Delivery {
 
   @@index([driverId, status])
   @@index([status, scheduledDate])
+  @@index([deliveryMode, status])
 }
 
 // ─── Phase 5A: Finance ───────────────────────────────────────────────────────

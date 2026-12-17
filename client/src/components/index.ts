@@ -1,4 +1,5 @@
 export * from './BarChart';
+export * from './BrandLogo';
 export * from './Button';
 export * from './DataTable';
 export * from './Drawer';

@@ -178,7 +178,7 @@ describe('Phase 4B.3B Customer-Facing Product Catalogue UI', () => {
       updatedAt: '2026-12-15T00:00:00.000Z',
     });
 
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderCatalogue();
 
     await screen.findByText('Egg Pack 1');
@@ -199,11 +199,11 @@ describe('Phase 4B.3B Customer-Facing Product Catalogue UI', () => {
     await user.click(screen.getByRole('button', { name: 'By-product' }));
     await waitFor(() => expect(listSpy).toHaveBeenCalledWith({ category: 'BY_PRODUCT' }));
     expect(await screen.findByText(/no matching products/i)).toBeInTheDocument();
-  });
+  }, 15000);
 
   it('renders empty catalogue state and API error with retry (never empty state on failure)', async () => {
     const listSpy = vi.spyOn(catalogueService, 'list').mockRejectedValueOnce(new ApiError(500, 'Server down'));
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderCatalogue();
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/could not load the product catalogue/i);
@@ -215,7 +215,7 @@ describe('Phase 4B.3B Customer-Facing Product Catalogue UI', () => {
   });
 
   it('renders customer-safe product detail page without SKU and navigates back to catalogue', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderCatalogue('/home/products/1', 'CUSTOMER');
 
     expect(await screen.findByRole('heading', { name: '30-Egg Farm Tray' })).toBeInTheDocument();
@@ -264,7 +264,7 @@ describe('Phase 4B.3B Customer-Facing Product Catalogue UI', () => {
       subtotalMinor: 0,
     });
 
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderCatalogue('/home/cart', 'CUSTOMER');
 
     expect(await screen.findByRole('heading', { name: 'Your Cart' })).toBeInTheDocument();

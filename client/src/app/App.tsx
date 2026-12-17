@@ -1,5 +1,7 @@
-import { Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from '../layouts/AppLayout';
+import { DeliveriesPage } from '../pages/DeliveriesPage';
+import { DeliveryZonesPage } from '../pages/DeliveryZonesPage';
 import { DriverPage } from '../pages/DriverPage';
 import { EggsPage } from '../pages/EggsPage';
 import { FeedPage } from '../pages/FeedPage';
@@ -12,7 +14,6 @@ import { CustomerProductDetailPage } from '../pages/CustomerProductDetailPage';
 import { CartPage } from '../pages/CartPage';
 import {
   CustomerAccountPage,
-  CustomerDeliveriesPage,
   CustomerNotificationsPage,
   CustomerSupportPage,
   HomePage,
@@ -67,7 +68,8 @@ export function App() {
           <Route element={<RequireRole roles={['ADMIN', 'MANAGER', 'DISPATCHER']} />}>
             <Route path="/orders" element={<OrdersPage />} />
             <Route path="/orders/:id" element={<OrderDetailPage />} />
-            <Route path="/deliveries" element={<PlaceholderPage title="Deliveries" />} />
+            <Route path="/deliveries" element={<DeliveriesPage />} />
+            <Route path="/delivery-zones" element={<DeliveryZonesPage />} />
           </Route>
           <Route element={<RequireRole roles={['ADMIN']} />}>
             <Route path="/users" element={<UsersPage />} />
@@ -80,7 +82,7 @@ export function App() {
             <Route path="/home/checkout" element={<CheckoutPage />} />
             <Route path="/home/orders" element={<CustomerOrdersPage />} />
             <Route path="/home/orders/:id" element={<CustomerOrderDetailPage />} />
-            <Route path="/home/deliveries" element={<CustomerDeliveriesPage />} />
+            <Route path="/home/deliveries" element={<Navigate to="/home/orders" replace />} />
             <Route path="/home/notifications" element={<CustomerNotificationsPage />} />
             <Route path="/home/account" element={<CustomerAccountPage />} />
             <Route path="/home/support" element={<CustomerSupportPage />} />

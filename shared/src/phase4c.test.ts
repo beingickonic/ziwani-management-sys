@@ -33,7 +33,17 @@ describe('Phase 4C.1 shared ordering, payment & reservation validation', () => {
     expect(PAYMENT_STATUSES).toEqual(['UNPAID', 'PARTIALLY_PAID', 'PAID', 'PARTIALLY_REFUNDED', 'REFUNDED']);
     expect(STOCK_RESERVATION_STATUSES).toEqual(['ACTIVE', 'RELEASED', 'FULFILLED', 'EXPIRED']);
     expect(REFUND_STATUSES).toEqual(['REQUESTED', 'APPROVED', 'PROCESSED', 'FAILED']);
-    expect(DELIVERY_STATUSES).toEqual(['PENDING', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED', 'FAILED']);
+    expect(DELIVERY_STATUSES).toEqual([
+      'PENDING',
+      'ASSIGNED',
+      'ON_ROUTE',
+      'DELIVERED',
+      'FAILED',
+      'HANDED_TO_CARRIER',
+      'COLLECTED',
+      'PROBLEM',
+      'CANCELLED',
+    ]);
   });
 
   it('computes payment-method-specific reservation TTLs accurately', () => {
