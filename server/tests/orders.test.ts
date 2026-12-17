@@ -1662,3 +1662,182 @@ describe('Phase 4C.4 Admin Order Handling & Manual Payment Verification', () => 
     expect(movements).toHaveLength(1);
   });
 });
+
+describe('Phase 4C.5 Pochi la Biashara & payerPhone', () => {
+  beforeEach(async () => {
+    await resetDb();
+  });
+
+  async function setup4c5Order() {
+    const admin = await makeUser({ role: 'ADMIN' });
+    const manager = await makeUser({ role: 'MANAGER' });
+    const dispatcher = await makeUser({ role: 'DISPATCHER' });
+    const worker = await makeUser({ role: 'WORKER' });
+    const cust = await makeUser({ role: 'CUSTOMER' });
+    const otherCust = await makeUser({ role: 'CUSTOMER' });
+
+    const a = await signInAgent(admin.email);
+    const m = await signInAgent(manager.email);
+    const d = await signInAgent(dispatcher.email);
+    const w = await signInAgent(worker.email);
+    const c = await signInAgent(cust.email);
+    const oc = await signInAgent(otherCust.email);
+
+    const prod = (
+      await a.post('/api/products').send({
+        sku: 'POCHI-EGG-1',
+        name: 'Broiler 4C5',
+        category: 'POULTRY',
+        saleUnitLabel: 'Bird',
+        baseUnitType: 'BIRDS',
+        unitPriceMinor: 45000,
+        isActive: true,
+        isCustomerVisible: true,
+      })
+    ).body.product;
+    await a.post(`/api/products/${prod.id}/allocations`).send({
+      movementType: 'ALLOCATE_IN',
+      quantityUnits: 10,
+      movementDate: '2026-12-15',
+      idempotencyKey: '4c5-alloc',
+      reason: 'Stock',
+    });
+
+    await c.put('/api/cart/items').send({ productId: prod.id, quantityUnits: 1 });
+    const ord = (
+      await c.post('/api/orders').send({
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        idempotencyKey: '4c5-order-1',
+      })
+    ).body.order;
+
+    return { a, m, d, w, c, oc, cust, ord };
+  }
+
+  it('normalises valid Kenyan mobile payerPhone formats and rejects invalid ones with 400', async () => {
+    const { c, ord } = await setup4c5Order();
+
+    expect(
+      (
+        await c.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+          transactionCode: 'BADPHON001',
+          amountMinor: 45000,
+          payerPhone: '0812345678',
+          idempotencyKey: '4c5-bad-phone-1',
+        })
+      ).status,
+    ).toBe(400);
+
+    expect(
+      (
+        await c.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+          transactionCode: 'BADPHON002',
+          amountMinor: 45000,
+          payerPhone: '+254201234567',
+          idempotencyKey: '4c5-bad-phone-2',
+        })
+      ).status,
+    ).toBe(400);
+
+    const r1 = await c.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'GOODPHN001',
+      amountMinor: 45000,
+      payerPhone: '0728 097 596',
+      idempotencyKey: '4c5-good-phone-1',
+    });
+    expect(r1.status).toBe(201);
+    expect(r1.body.order.payments[0].payerPhone).toBe('254728097596');
+
+    const r2 = await c.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'GOODPHN002',
+      amountMinor: 45000,
+      payerPhone: '+254 110 123 456',
+      idempotencyKey: '4c5-good-phone-2',
+    });
+    expect(r2.status).toBe(201);
+    expect(r2.body.order.payments[1].payerPhone).toBe('254110123456');
+  });
+
+  it('allows report-payment without payerPhone', async () => {
+    const { c, ord } = await setup4c5Order();
+    const res = await c.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'NOPHONE001',
+      amountMinor: 45000,
+      idempotencyKey: '4c5-no-phone',
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.order.payments[0].payerPhone).toBeNull();
+  });
+
+  it('exposes full payerPhone and code to ADMIN, MANAGER, and owning CUSTOMER, masks for DISPATCHER, blocks other customers (404) and WORKER (403)', async () => {
+    const { a, m, d, w, c, oc, ord } = await setup4c5Order();
+    await c.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'VISIBL0001',
+      amountMinor: 45000,
+      payerPhone: '0712345678',
+      idempotencyKey: '4c5-vis-1',
+    });
+
+    const aDetail = await a.get(`/api/orders/${ord.id}`);
+    expect(aDetail.body.order.payments[0].payerPhone).toBe('254712345678');
+    expect(aDetail.body.order.payments[0].externalRef).toBe('VISIBL0001');
+
+    const mList = await m.get('/api/orders');
+    expect(mList.body.items[0].pendingPaymentCode).toBe('VISIBL0001');
+
+    const dDetail = await d.get(`/api/orders/${ord.id}`);
+    expect(dDetail.body.order.payments[0].payerPhone).toBe('*********678');
+    expect(dDetail.body.order.payments[0].externalRef).toBe('******0001');
+
+    const dList = await d.get('/api/orders');
+    expect(dList.body.items[0].pendingPaymentCode).toBe('******0001');
+
+    const cDetail = await c.get(`/api/orders/mine/${ord.id}`);
+    expect(cDetail.body.order.payments[0].payerPhone).toBe('254712345678');
+
+    expect((await oc.get(`/api/orders/mine/${ord.id}`)).status).toBe(404);
+    expect((await w.get('/api/orders')).status).toBe(403);
+    expect((await w.get(`/api/orders/${ord.id}`)).status).toBe(403);
+  });
+
+  it('masks payerPhone to last 3 digits in audit logs and never exposes full phone or code in notifications', async () => {
+    const { a, c, cust, ord } = await setup4c5Order();
+    const rep = await c.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'AUDMASK999',
+      amountMinor: 45000,
+      payerPhone: '0798765432',
+      idempotencyKey: '4c5-mask-1',
+    });
+    const payId = rep.body.order.payments[0].id;
+    await a.post(`/api/orders/${ord.id}/payments/${payId}/verify`).send({ amountReceivedMinor: 45000 });
+
+    const audits = await prisma.auditLog.findMany({ where: { entity: 'Order', entityId: String(ord.id) } });
+    expect(audits.some((x) => x.action === 'PAYMENT_REPORTED' && x.detail?.includes('*********432'))).toBe(true);
+    expect(audits.every((x) => !x.detail?.includes('254798765432') && !x.detail?.includes('AUDMASK999'))).toBe(true);
+
+    const notifs = await prisma.notification.findMany({ where: { userId: cust.user.id } });
+    expect(notifs.every((n) => !(n.body ?? '').includes('254798765432') && !(n.body ?? '').includes('AUDMASK999'))).toBe(
+      true,
+    );
+  });
+
+  it('returns 409 idempotency mismatch when replaying report-payment with a different payerPhone', async () => {
+    const { c, ord } = await setup4c5Order();
+    const first = await c.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'IDEMPHN001',
+      amountMinor: 45000,
+      payerPhone: '0711111111',
+      idempotencyKey: '4c5-idem-phone',
+    });
+    expect(first.status).toBe(201);
+
+    const mismatch = await c.post(`/api/orders/mine/${ord.id}/report-payment`).send({
+      transactionCode: 'IDEMPHN001',
+      amountMinor: 45000,
+      payerPhone: '0722222222',
+      idempotencyKey: '4c5-idem-phone',
+    });
+    expect(mismatch.status).toBe(409);
+  });
+});

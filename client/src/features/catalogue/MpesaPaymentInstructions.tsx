@@ -1,16 +1,25 @@
+import { formatKsh } from '@ziwani/shared';
 import { Check, Copy } from 'lucide-react';
 import { useState } from 'react';
 import { siteConfig } from '../../lib/siteConfig';
 
-export function MpesaPaymentInstructions({ subtext }: { subtext?: string }) {
+export function MpesaPaymentInstructions({
+  amountMinor,
+  subtext,
+}: {
+  amountMinor?: number;
+  subtext?: string;
+}) {
   const [copied, setCopied] = useState(false);
 
-  const instructionLine =
-    siteConfig.paymentType === 'SEND_MONEY'
-      ? `Send money to ${siteConfig.mpesaNumberDisplay} (${siteConfig.mpesaAccountName})`
-      : siteConfig.paymentType === 'TILL'
-        ? `Buy Goods Till ${siteConfig.mpesaNumberDisplay} (${siteConfig.mpesaAccountName})`
-        : `Paybill ${siteConfig.mpesaNumberDisplay} (${siteConfig.mpesaAccountName})`;
+  const methodLine =
+    siteConfig.paymentType === 'POCHI'
+      ? `Method: ${siteConfig.paymentMethodLabel}`
+      : siteConfig.paymentType === 'SEND_MONEY'
+        ? `Method: M-Pesa Send Money`
+        : siteConfig.paymentType === 'TILL'
+          ? `Method: Buy Goods Till`
+          : `Method: M-Pesa Paybill`;
 
   async function handleCopy() {
     try {
@@ -24,8 +33,21 @@ export function MpesaPaymentInstructions({ subtext }: { subtext?: string }) {
 
   return (
     <div className="rounded-control border border-amber bg-amber-tint p-md text-body-md text-ink">
-      <div className="flex flex-wrap items-center justify-between gap-sm">
-        <p className="font-semibold">{instructionLine}</p>
+      <div className="flex flex-wrap items-start justify-between gap-sm">
+        <div className="flex flex-col gap-xs">
+          <p className="font-semibold">{methodLine}</p>
+          <p className="text-body-md">
+            Number: <span className="font-mono font-bold">{siteConfig.mpesaNumberDisplay}</span>
+          </p>
+          <p className="text-body-md">
+            Business name: <span className="font-semibold">{siteConfig.mpesaAccountName}</span>
+          </p>
+          {amountMinor !== undefined ? (
+            <p className="text-body-md">
+              Exact amount: <span className="font-bold tabular-nums text-pine">{formatKsh(amountMinor)}</span>
+            </p>
+          ) : null}
+        </div>
         <button
           type="button"
           onClick={() => void handleCopy()}
@@ -44,9 +66,10 @@ export function MpesaPaymentInstructions({ subtext }: { subtext?: string }) {
           )}
         </button>
       </div>
-      <p className="mt-xs text-body-sm text-ink-muted">
-        {subtext ?? 'After paying, enter the M-Pesa code from your confirmation message below.'}
+      <p className="mt-sm text-body-sm font-medium text-ink">
+        Check that the name shown by M-Pesa matches before you enter your PIN.
       </p>
+      {subtext ? <p className="mt-xs text-body-sm text-ink-muted">{subtext}</p> : null}
     </div>
   );
 }

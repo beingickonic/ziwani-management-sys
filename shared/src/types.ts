@@ -1132,6 +1132,7 @@ export interface PaymentTransactionItem {
   amountMinor: number;
   externalRef: string | null;
   checkoutRequestId: string | null;
+  payerPhone: string | null;
   verifiedAt: string | null;
   failureReason: string | null;
   createdAt: string;
@@ -1171,6 +1172,8 @@ export interface OrderSummary {
   status: import('./constants').OrderStatus;
   paymentStatus: import('./constants').PaymentStatus;
   hasReportedPayment: boolean;
+  pendingPaymentCode?: string | null;
+  customerPhone?: string | null;
   fulfilmentMethod: import('./constants').FulfilmentMethod;
   paymentMethod: import('./constants').PaymentMethod;
   subtotalMinor: number;
@@ -1183,6 +1186,7 @@ export interface OrderSummary {
 export interface OrderDetail extends OrderSummary {
   verifiedPaidMinor: number;
   overpaidMinor: number;
+  customerPhone?: string | null;
   deliveryZoneId: number | null;
   deliveryZoneName: string | null;
   deliveryZoneDescription: string | null;

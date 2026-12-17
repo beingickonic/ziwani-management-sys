@@ -43,12 +43,12 @@ describe('StatusDot', () => {
     render(
       <>
         <StatusDot status="Paid" />
-        <StatusDot status="Reported" />
+        <StatusDot status="Pending verification" />
         <StatusDot status="Unpaid" />
         <StatusDot status="Overdue" />
       </>,
     );
-    for (const t of ['Paid', 'Reported', 'Unpaid', 'Overdue']) expect(screen.getByText(t)).toBeInTheDocument();
+    for (const t of ['Paid', 'Pending verification', 'Unpaid', 'Overdue']) expect(screen.getByText(t)).toBeInTheDocument();
   });
 });
 

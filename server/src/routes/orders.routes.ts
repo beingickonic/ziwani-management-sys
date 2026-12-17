@@ -137,7 +137,8 @@ ordersRouter.get(
   requireRole('ADMIN', 'MANAGER', 'DISPATCHER'),
   asyncHandler(async (req, res) => {
     const query = orderListQuerySchema.parse(req.query);
-    res.json(await listInternalOrders(query));
+    const maskCodes = req.auth!.user.role === 'DISPATCHER';
+    res.json(await listInternalOrders(query, maskCodes));
   }),
 );
 

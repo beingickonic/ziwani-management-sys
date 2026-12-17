@@ -332,6 +332,13 @@ export function OrderDetailPage() {
                           <p className="text-body-sm text-ink-muted">
                             {formatKsh(p.amountMinor)} · {p.status} · {formatDateTime(p.createdAt)}
                           </p>
+                          {order.customerPhone || p.payerPhone ? (
+                            <p className="mt-xs text-label-sm text-ink-muted">
+                              {order.customerPhone ? `Customer phone: ${order.customerPhone}` : ''}
+                              {order.customerPhone && p.payerPhone ? ' · ' : ''}
+                              {p.payerPhone ? `Payer phone: ${p.payerPhone}` : ''}
+                            </p>
+                          ) : null}
                           {p.failureReason ? (
                             <p className="mt-xs text-label-sm text-brick-text">Rejected: {p.failureReason}</p>
                           ) : null}
@@ -346,7 +353,7 @@ export function OrderDetailPage() {
                                 setVerifyError(null);
                               }}
                             >
-                              Verify payment
+                              Mark as paid
                             </Button>
                             <Button
                               variant="secondary"
@@ -592,11 +599,11 @@ export function OrderDetailPage() {
         </div>
       </div>
 
-      {/* Verify Payment Modal */}
+      {/* Mark as paid Modal */}
       <Modal
         open={Boolean(verifyTarget)}
         onClose={() => setVerifyTarget(null)}
-        title="Verify payment"
+        title="Mark as paid"
         description={`Confirm payment ${verifyTarget?.externalRef ?? ''} for ${order.orderNumber}.`}
         footer={
           <>
@@ -618,12 +625,28 @@ export function OrderDetailPage() {
                 });
               }}
             >
-              {verifyMutation.isPending ? 'Verifying...' : 'Confirm verify'}
+              {verifyMutation.isPending ? 'Saving...' : 'Confirm mark as paid'}
             </Button>
           </>
         }
       >
         <div className="flex flex-col gap-md">
+          <dl className="grid grid-cols-1 gap-xs rounded-control border border-border bg-surface-subtle p-sm text-body-sm sm:grid-cols-3">
+            <div>
+              <dt className="text-label-sm text-ink-muted">Code</dt>
+              <dd className="font-mono font-semibold text-ink">{verifyTarget?.externalRef ?? '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-label-sm text-ink-muted">Reported amount</dt>
+              <dd className="font-semibold tabular-nums text-ink">
+                {verifyTarget ? formatKsh(verifyTarget.amountMinor) : '—'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-label-sm text-ink-muted">Customer phone</dt>
+              <dd className="text-ink">{order.customerPhone ?? '—'}</dd>
+            </div>
+          </dl>
           <TextField
             label="Amount received (KSh)"
             type="number"

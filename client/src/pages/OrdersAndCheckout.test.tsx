@@ -163,7 +163,8 @@ describe('Phase 4C.3 Checkout, Orders & Payment Reporting UI', () => {
     expect(screen.getByText('ZWN-20261215-TEST01')).toBeInTheDocument();
     expect(screen.getByText('Requested')).toBeInTheDocument();
     expect(screen.getByText(/^Pay by \d{2}\/\d{2}\/\d{4}/i)).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(`Send money to ${siteConfig.mpesaNumberDisplay}`, 'i'))).toBeInTheDocument();
+    expect(screen.getByText('Method: M-Pesa, Pochi la Biashara')).toBeInTheDocument();
+    expect(screen.getByText(siteConfig.mpesaNumberDisplay)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /copy number/i }));
     expect(screen.getByText('Copied')).toBeInTheDocument();
   });
@@ -213,7 +214,7 @@ describe('Phase 4C.3 Checkout, Orders & Payment Reporting UI', () => {
     expect(screen.getByText('Cancelled')).toBeInTheDocument();
     expect(screen.getAllByText('Refunded').length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText('Unpaid').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('Reported')).toBeInTheDocument();
+    expect(screen.getByText('Pending verification')).toBeInTheDocument();
     expect(screen.getByText('Part paid')).toBeInTheDocument();
     expect(screen.getByText('Paid')).toBeInTheDocument();
     // Hollow amber dot for Part paid
@@ -235,6 +236,7 @@ describe('Phase 4C.3 Checkout, Orders & Payment Reporting UI', () => {
             amountMinor: 65000,
             externalRef: 'QWE1234567',
             checkoutRequestId: null,
+            payerPhone: null,
             verifiedAt: null,
             failureReason: null,
             createdAt: '2026-12-15T00:00:00.000Z',
@@ -256,18 +258,18 @@ describe('Phase 4C.3 Checkout, Orders & Payment Reporting UI', () => {
     expect(screen.getByRole('button', { name: 'Cancel order' })).toBeInTheDocument();
 
     // Invalid short code fails client validation
-    await user.type(screen.getByLabelText('M-Pesa transaction code'), 'abc');
-    expect(screen.getByLabelText('M-Pesa transaction code')).toHaveValue('ABC');
-    await user.click(screen.getByRole('button', { name: 'Submit M-Pesa code' }));
+    await user.type(screen.getByLabelText('M-Pesa code'), 'abc');
+    expect(screen.getByLabelText('M-Pesa code')).toHaveValue('ABC');
+    await user.click(screen.getByRole('button', { name: 'Submit payment code' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/10-character M-Pesa code/i);
     expect(reportSpy).not.toHaveBeenCalled();
 
     // Valid 10-char code submits & hides Cancel order button
-    await user.clear(screen.getByLabelText('M-Pesa transaction code'));
-    await user.type(screen.getByLabelText('M-Pesa transaction code'), 'qwe1234567');
-    await user.click(screen.getByRole('button', { name: 'Submit M-Pesa code' }));
+    await user.clear(screen.getByLabelText('M-Pesa code'));
+    await user.type(screen.getByLabelText('M-Pesa code'), 'qwe1234567');
+    await user.click(screen.getByRole('button', { name: 'Submit payment code' }));
     await waitFor(() => expect(reportSpy).toHaveBeenCalledTimes(1));
-    expect(screen.getByText('Reported')).toBeInTheDocument();
+    expect(screen.getByText('Pending verification')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument();
 
     // Unpaid order cancellation flow check
@@ -277,5 +279,76 @@ describe('Phase 4C.3 Checkout, Orders & Payment Reporting UI', () => {
     await user.type(secondRender.getByLabelText('Cancellation reason'), 'Ordered by mistake');
     await user.click(secondRender.getByRole('button', { name: 'Confirm cancel' }));
     await waitFor(() => expect(cancelSpy).toHaveBeenCalledWith(50, 'Ordered by mistake'));
+  });
+
+  it('shows Pochi la Biashara payment box with live total after zone change and submits code on confirmation page', async () => {
+    const checkoutSpy = vi.spyOn(ordersService, 'checkout').mockResolvedValue({
+      order: {
+        ...baseOrderDetail,
+        hasReportedPayment: false,
+      },
+      deduplicated: false,
+    });
+    const reportSpy = vi.spyOn(ordersService, 'reportPayment').mockResolvedValue({
+      order: {
+        ...baseOrderDetail,
+        hasReportedPayment: true,
+        payments: [
+          {
+            id: 2,
+            orderId: 50,
+            method: 'MPESA_MANUAL',
+            status: 'PENDING',
+            amountMinor: 65000,
+            externalRef: 'POCHI12345',
+            checkoutRequestId: null,
+            payerPhone: '254712345678',
+            verifiedAt: null,
+            failureReason: null,
+            createdAt: '2026-12-15T00:00:00.000Z',
+          },
+        ],
+      },
+      deduplicated: false,
+    });
+
+    const user = userEvent.setup();
+    renderWithRoutes('/home/checkout');
+
+    expect(await screen.findByText('Method: M-Pesa, Pochi la Biashara')).toBeInTheDocument();
+    expect(screen.getByText('Ziwani Poultry Farm')).toBeInTheDocument();
+    expect(screen.getByText(/Check that the name shown by M-Pesa matches/i)).toBeInTheDocument();
+
+    // Selecting zone 1 updates exact amount live from KSh 450 to KSh 650 (450 + 200)
+    await user.selectOptions(screen.getByLabelText('Delivery zone'), '1');
+    expect(screen.getAllByText('KSh 650').length).toBeGreaterThanOrEqual(2);
+
+    // Checkout succeeds without entering any M-Pesa code
+    await user.type(screen.getByLabelText('Delivery address, landmark or stage'), 'Meru CBD');
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+
+    await waitFor(() => expect(checkoutSpy).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('heading', { name: 'Order placed' })).toBeInTheDocument();
+    expect(screen.getByText(/^Pay by \d{2}\/\d{2}\/\d{4}/i)).toBeInTheDocument();
+
+    // Submit payment code right on confirmation page with optional payer phone
+    await user.type(screen.getByLabelText('M-Pesa code'), 'pochi12345');
+    await user.type(screen.getByLabelText('Phone you paid from (optional)'), '0712 345 678');
+    await user.click(screen.getByRole('button', { name: 'Submit payment code' }));
+
+    await waitFor(() =>
+      expect(reportSpy).toHaveBeenCalledWith(
+        50,
+        expect.objectContaining({
+          transactionCode: 'POCHI12345',
+          amountMinor: 65000,
+          payerPhone: '254712345678',
+        }),
+      ),
+    );
+    expect(
+      (await screen.findAllByText('Thanks. The farm will check your payment and confirm your order.')).length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Pending verification')).toBeInTheDocument();
   });
 });

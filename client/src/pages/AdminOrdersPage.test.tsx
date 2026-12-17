@@ -20,6 +20,8 @@ const sampleSummary: OrderSummary = {
   status: 'PENDING_PAYMENT',
   paymentStatus: 'UNPAID',
   hasReportedPayment: true,
+  pendingPaymentCode: 'QWE1234567',
+  customerPhone: '254712345678',
   fulfilmentMethod: 'FARM_COLLECTION',
   paymentMethod: 'MPESA_MANUAL',
   subtotalMinor: 45000,
@@ -33,6 +35,7 @@ const sampleDetail: OrderDetail = {
   ...sampleSummary,
   verifiedPaidMinor: 0,
   overpaidMinor: 5000,
+  customerPhone: '254712345678',
   deliveryZoneId: null,
   deliveryZoneName: null,
   deliveryZoneDescription: null,
@@ -62,6 +65,7 @@ const sampleDetail: OrderDetail = {
       amountMinor: 40000,
       externalRef: 'QWE1234567',
       checkoutRequestId: null,
+      payerPhone: '254700111222',
       verifiedAt: null,
       failureReason: null,
       createdAt: '2026-12-15T01:00:00.000Z',
@@ -108,9 +112,11 @@ describe('Phase 4C.4 Admin Orders & Payment Verification UI', () => {
     expect((await screen.findAllByText('ZWN-20261215-ADM01')).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('Jane Buyer').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('Pickup').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('Reported').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Pending verification').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('QWE1234567').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('254712345678').length).toBeGreaterThanOrEqual(1);
 
-    await user.click(screen.getByRole('button', { name: 'Payment reported' }));
+    await user.click(screen.getByRole('button', { name: 'Pending verification' }));
     await waitFor(() => expect(listSpy).toHaveBeenCalledWith(expect.objectContaining({ paymentReported: true })));
   });
 
@@ -128,13 +134,15 @@ describe('Phase 4C.4 Admin Orders & Payment Verification UI', () => {
     expect(screen.getByText(/Overpaid by KSh 50/i)).toBeInTheDocument();
     expect(screen.getByText(/Amount mismatch/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Verify payment' }));
+    await user.click(screen.getByRole('button', { name: 'Mark as paid' }));
     expect(screen.getByLabelText('Amount received (KSh)')).toHaveValue(400);
-    await user.click(screen.getByRole('button', { name: 'Confirm verify' }));
-    await waitFor(() => expect(verifySpy).toHaveBeenCalledWith(10, 99, { amountReceivedMinor: 40000 }));
+    await user.clear(screen.getByLabelText('Amount received (KSh)'));
+    await user.type(screen.getByLabelText('Amount received (KSh)'), '425');
+    await user.click(screen.getByRole('button', { name: 'Confirm mark as paid' }));
+    await waitFor(() => expect(verifySpy).toHaveBeenCalledWith(10, 99, { amountReceivedMinor: 42500 }));
     adminView.unmount();
 
-    // Dispatcher sees paid order but no Confirm, Decline, Verify, Reject, or Record payment buttons
+    // Dispatcher sees paid order with masked payerPhone and no Confirm, Decline, Mark as paid, Reject, or Record payment buttons
     vi.spyOn(ordersService, 'getInternal').mockResolvedValue({
       ...sampleDetail,
       status: 'CONFIRMED',
@@ -144,14 +152,15 @@ describe('Phase 4C.4 Admin Orders & Payment Verification UI', () => {
       deliveryZoneId: 3,
       deliveryZoneName: 'Nkubu and Imenti South',
       deliveryZoneDescription: 'Sent as a matatu parcel. You collect at the stage.',
-      payments: [{ ...sampleDetail.payments[0]!, externalRef: '******4567' }],
+      payments: [{ ...sampleDetail.payments[0]!, externalRef: '******4567', payerPhone: '*********222' }],
     });
     renderAdminOrders('/orders/10', 'DISPATCHER');
     expect(await screen.findByText('******4567')).toBeInTheDocument();
+    expect(screen.getByText(/Payer phone: \*{9}222/)).toBeInTheDocument();
     expect(screen.getByText('Nkubu and Imenti South')).toBeInTheDocument();
     expect(screen.getByText('Sent as a matatu parcel. You collect at the stage.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Confirm order' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Verify payment' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mark as paid' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Record payment' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark ready for collection' })).toBeEnabled();
   });

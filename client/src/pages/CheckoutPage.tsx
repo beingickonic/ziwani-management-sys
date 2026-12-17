@@ -5,8 +5,9 @@ import { useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, EmptyState, Panel, SelectField, StatusDot, TextField } from '../components';
 import { useAuth } from '../features/auth/AuthContext';
-import { getCustomerOrderStatusDisplay } from '../features/catalogue/orderStatusLabels';
+import { getCustomerOrderStatusDisplay, getCustomerPaymentStatusDisplay } from '../features/catalogue/orderStatusLabels';
 import { MpesaPaymentInstructions } from '../features/catalogue/MpesaPaymentInstructions';
+import { ReportPaymentCodeForm } from '../features/catalogue/ReportPaymentCodeForm';
 import { ApiError } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { siteConfig } from '../lib/siteConfig';
@@ -60,7 +61,11 @@ export function CheckoutPage() {
   });
 
   if (confirmedOrder) {
-    const orderStatus = getCustomerOrderStatusDisplay(confirmedOrder.status);
+    const orderStatus = getCustomerOrderStatusDisplay(confirmedOrder.status, confirmedOrder.fulfilmentMethod);
+    const payStatus = getCustomerPaymentStatusDisplay(
+      confirmedOrder.paymentStatus,
+      confirmedOrder.hasReportedPayment,
+    );
     return (
       <div className="flex flex-col gap-lg">
         <Panel className="p-lg sm:p-xl">
@@ -70,7 +75,7 @@ export function CheckoutPage() {
               <h1 className="text-page-title font-bold text-pine">Order placed</h1>
             </div>
 
-            <dl className="grid grid-cols-1 gap-md rounded-control border border-border bg-paper p-md sm:grid-cols-3">
+            <dl className="grid grid-cols-1 gap-md rounded-control border border-border bg-paper p-md sm:grid-cols-4">
               <div>
                 <dt className="text-label-sm text-ink-muted">Order number</dt>
                 <dd className="mt-xs text-section-title font-bold text-ink">{confirmedOrder.orderNumber}</dd>
@@ -85,6 +90,12 @@ export function CheckoutPage() {
                 <dt className="text-label-sm text-ink-muted">Status</dt>
                 <dd className="mt-xs">
                   <StatusDot tone={orderStatus.tone} label={orderStatus.label} />
+                </dd>
+              </div>
+              <div>
+                <dt className="text-label-sm text-ink-muted">Payment</dt>
+                <dd className="mt-xs">
+                  <StatusDot tone={payStatus.tone} hollow={payStatus.hollow} label={payStatus.label} />
                 </dd>
               </div>
             </dl>
@@ -104,14 +115,21 @@ export function CheckoutPage() {
               </div>
             ) : null}
 
-            <MpesaPaymentInstructions subtext="After paying, enter the M-Pesa code from your confirmation message on your order." />
+            <MpesaPaymentInstructions amountMinor={confirmedOrder.totalMinor} />
+
+            {confirmedOrder.paymentStatus !== 'PAID' ? (
+              <div className="rounded-control border border-border bg-white p-md">
+                <h2 className="mb-sm text-section-title text-ink">Submit payment code</h2>
+                <ReportPaymentCodeForm order={confirmedOrder} onOrderUpdated={setConfirmedOrder} />
+              </div>
+            ) : null}
 
             <div className="flex flex-wrap gap-sm pt-sm">
               <Link
                 to={`/home/orders/${confirmedOrder.id}`}
                 className="inline-flex min-h-[44px] items-center justify-center rounded-control bg-pine px-4 py-2 text-label-md font-semibold text-white hover:bg-pine-hover"
               >
-                Go to order & report payment
+                View order details
               </Link>
               <Link
                 to="/home/orders"
@@ -298,9 +316,12 @@ export function CheckoutPage() {
                 </p>
               )}
 
-              <div className="border-t border-border pt-md">
-                <p className="text-label-sm text-ink-muted">Payment method</p>
-                <p className="mt-xs text-body-md font-semibold text-ink">Manual M-Pesa</p>
+              <div className="flex flex-col gap-sm border-t border-border pt-md">
+                <div>
+                  <p className="text-label-sm text-ink-muted">Payment method</p>
+                  <p className="mt-xs text-body-md font-semibold text-ink">M-Pesa, Pochi la Biashara</p>
+                </div>
+                <MpesaPaymentInstructions amountMinor={totalMinor} />
               </div>
             </div>
           </Panel>

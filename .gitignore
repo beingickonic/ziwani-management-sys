@@ -13,3 +13,4 @@ coverage/
 # Mobile build output (later phases)
 mobile/android/
 mobile/ios/
+scratch/

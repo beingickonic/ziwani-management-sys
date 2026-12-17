@@ -12,7 +12,7 @@ const dot: Record<StatusTone, string> = {
 /** Named statuses used across finance and records. Colours are clearly different. */
 export const STATUS_TONES = {
   Paid: 'green',
-  Reported: 'amber',
+  'Pending verification': 'amber',
   Unpaid: 'grey',
   Overdue: 'brick',
 } as const satisfies Record<string, StatusTone>;

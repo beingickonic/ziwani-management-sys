@@ -951,6 +951,7 @@ model PaymentTransaction {
   externalRef       String?   @unique
   checkoutRequestId String?   @unique
   idempotencyKey    String    @unique
+  payerPhone        String?
   recordedById      Int?
   verifiedById      Int?
   verifiedAt        DateTime?

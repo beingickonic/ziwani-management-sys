@@ -12,7 +12,7 @@ function siteConfigCheckPlugin(): Plugin {
         {
           mpesaNumberRaw: process.env.VITE_MPESA_NUMBER || '254728097596',
           mpesaNumberDisplay: process.env.VITE_MPESA_NUMBER_DISPLAY || '0728 097 596',
-          mpesaAccountName: process.env.VITE_MPESA_ACCOUNT_NAME || '[M-PESA REGISTERED NAME]',
+          mpesaAccountName: process.env.VITE_MPESA_ACCOUNT_NAME || 'Ziwani Poultry Farm',
           phone: process.env.VITE_CONTACT_PHONE || '0728 097 596',
           email: process.env.VITE_CONTACT_EMAIL || '[FARM EMAIL PLACEHOLDER]',
         },

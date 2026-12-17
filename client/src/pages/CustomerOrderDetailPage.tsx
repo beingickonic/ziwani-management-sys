@@ -9,6 +9,7 @@ import {
   getCustomerPaymentStatusDisplay,
 } from '../features/catalogue/orderStatusLabels';
 import { MpesaPaymentInstructions } from '../features/catalogue/MpesaPaymentInstructions';
+import { ReportPaymentCodeForm } from '../features/catalogue/ReportPaymentCodeForm';
 import { ApiError } from '../lib/api';
 import { formatDate, formatDateTime } from '../lib/format';
 import { ordersService } from '../services/orders';
@@ -329,43 +330,17 @@ export function CustomerOrderDetailPage() {
 
           {/* Report Payment Panel (MPESA_MANUAL only) */}
           {showReportPayment ? (
-            <Panel title="Report payment" className="p-lg">
+            <Panel title="Submit payment code" className="p-lg">
               <div className="flex flex-col gap-md">
-                <MpesaPaymentInstructions />
+                <MpesaPaymentInstructions amountMinor={order.totalMinor} />
 
-                <form noValidate onSubmit={handleReportSubmit} className="flex flex-col gap-md">
-                  <TextField
-                    label="M-Pesa transaction code"
-                    value={code}
-                    maxLength={10}
-                    placeholder="e.g. QWE1234567"
-                    hint="10 uppercase letters and digits (e.g. QWE1234567)"
-                    onChange={(e) => setCode(e.target.value.toUpperCase())}
-                  />
-                  <TextField
-                    label="Amount paid (KSh)"
-                    type="number"
-                    min={1}
-                    step="0.01"
-                    value={amountKsh}
-                    onChange={(e) => setAmountKsh(e.target.value)}
-                  />
-                  <p className="text-body-sm text-ink-muted">The farm will confirm your payment.</p>
-
-                  {reportError ? (
-                    <p role="alert" className="rounded-control border border-brick bg-brick-tint px-md py-sm text-body-sm text-brick-text">
-                      {reportError}
-                    </p>
-                  ) : null}
-
-                  <button
-                    type="submit"
-                    disabled={reportMutation.isPending}
-                    className="inline-flex min-h-[44px] items-center justify-center rounded-control bg-pine px-4 py-2 text-label-md font-semibold text-white hover:bg-pine-hover disabled:opacity-50"
-                  >
-                    {reportMutation.isPending ? 'Submitting...' : 'Submit M-Pesa code'}
-                  </button>
-                </form>
+                <ReportPaymentCodeForm
+                  order={order}
+                  onOrderUpdated={(updated) => {
+                    queryClient.setQueryData(['customer-order', orderId], updated);
+                    void queryClient.invalidateQueries({ queryKey: ['customer-orders'] });
+                  }}
+                />
 
                 {order.payments.length > 0 ? (
                   <div className="border-t border-border pt-md">

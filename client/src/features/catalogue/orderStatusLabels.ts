@@ -36,7 +36,7 @@ export function getCustomerOrderStatusDisplay(
   return ORDER_STATUS_DISPLAY[status];
 }
 
-export type CustomerPaymentLabel = 'Unpaid' | 'Reported' | 'Part paid' | 'Paid' | 'Refunded';
+export type CustomerPaymentLabel = 'Unpaid' | 'Pending verification' | 'Part paid' | 'Paid' | 'Refunded';
 
 export function getCustomerPaymentStatusDisplay(
   paymentStatus: PaymentStatus,
@@ -47,6 +47,6 @@ export function getCustomerPaymentStatusDisplay(
   if (paymentStatus === 'PARTIALLY_REFUNDED' || paymentStatus === 'REFUNDED') {
     return { label: 'Refunded', tone: 'grey' };
   }
-  if (hasReportedPayment) return { label: 'Reported', tone: 'amber' };
+  if (hasReportedPayment) return { label: 'Pending verification', tone: 'amber' };
   return { label: 'Unpaid', tone: 'grey' };
 }

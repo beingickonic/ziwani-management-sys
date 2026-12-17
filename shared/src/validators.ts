@@ -1555,6 +1555,31 @@ export const recordInPersonPaymentSchema = z
   .strict();
 export type RecordInPersonPaymentInput = z.infer<typeof recordInPersonPaymentSchema>;
 
+export function normalizeKenyanMobilePhone(raw: string): string | null {
+  const compact = raw.trim().replace(/[\s()-]/g, '');
+  const noPlus = compact.startsWith('+') ? compact.slice(1) : compact;
+  const localMatch = /^0([71]\d{8})$/.exec(noPlus);
+  if (localMatch) return `254${localMatch[1]}`;
+  const intlMatch = /^254([71]\d{8})$/.exec(noPlus);
+  if (intlMatch) return `254${intlMatch[1]}`;
+  return null;
+}
+
+export const kenyanMobilePhoneSchema = z
+  .string()
+  .trim()
+  .transform((val, ctx) => {
+    const normalized = normalizeKenyanMobilePhone(val);
+    if (!normalized) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Enter a valid Kenyan mobile number (e.g. 07XX XXX XXX or 01XX XXX XXX).',
+      });
+      return z.NEVER;
+    }
+    return normalized;
+  });
+
 export const reportMpesaPaymentSchema = z
   .object({
     transactionCode: z
@@ -1563,6 +1588,10 @@ export const reportMpesaPaymentSchema = z
       .toUpperCase()
       .regex(/^[A-Z0-9]{10}$/, 'Enter a valid 10-character M-Pesa code (letters and digits only)'),
     amountMinor: z.coerce.number().int('Amount must be integer minor units').min(1).max(100_000_000),
+    payerPhone: z.preprocess(
+      (v) => (v === null || v === undefined || (typeof v === 'string' && v.trim() === '') ? undefined : v),
+      kenyanMobilePhoneSchema.optional(),
+    ),
     idempotencyKey: productIdempotencyKeySchema,
   })
   .strict();

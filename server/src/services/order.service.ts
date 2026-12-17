@@ -35,6 +35,12 @@ function maskCode(code: string | null | undefined): string | null {
   return `******${code.slice(-4)}`;
 }
 
+function maskPhone(phone: string | null | undefined): string | null {
+  if (!phone) return null;
+  if (phone.length <= 3) return phone;
+  return `${'*'.repeat(phone.length - 3)}${phone.slice(-3)}`;
+}
+
 async function safeNotify(entry: {
   userId: number;
   type: string;
@@ -62,16 +68,17 @@ function generateOrderNumber(now: Date): string {
 }
 
 const ORDER_SUMMARY_INCLUDE = {
-  customer: { select: { fullName: true } },
+  customer: { select: { fullName: true, phone: true } },
   payments: {
     where: { status: 'PENDING', externalRef: { not: null } },
-    select: { id: true },
+    select: { id: true, externalRef: true },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: 1,
   },
 } satisfies Prisma.OrderInclude;
 
 const ORDER_DETAIL_INCLUDE = {
-  customer: { select: { fullName: true } },
+  customer: { select: { fullName: true, phone: true } },
   deliveryZone: { select: { name: true, description: true } },
   items: { orderBy: [{ id: 'asc' }] },
   statusHistory: {
@@ -108,10 +115,20 @@ function toDeliveryZoneItem(z: {
 
 function toOrderSummary(
   o: OrderSummaryRow | OrderDetailRow,
+  opts: { maskExternalRefs?: boolean; includeInternalFields?: boolean } = {},
 ): OrderSummary {
-  const hasReportedPayment = o.payments.some((p) =>
-    'status' in p && 'externalRef' in p ? p.status === 'PENDING' && Boolean(p.externalRef) : true,
+  const pending = o.payments.find((p) =>
+    'status' in p && 'externalRef' in p ? p.status === 'PENDING' && Boolean(p.externalRef) : Boolean(p.externalRef),
   );
+  const hasReportedPayment = Boolean(pending);
+  const rawPendingCode = pending && 'externalRef' in pending ? pending.externalRef : null;
+  const pendingPaymentCode =
+    opts.includeInternalFields && rawPendingCode
+      ? opts.maskExternalRefs
+        ? maskCode(rawPendingCode)
+        : rawPendingCode
+      : null;
+
   return {
     id: o.id,
     orderNumber: o.orderNumber,
@@ -120,6 +137,12 @@ function toOrderSummary(
     status: o.status as OrderStatus,
     paymentStatus: o.paymentStatus as PaymentStatus,
     hasReportedPayment,
+    ...(opts.includeInternalFields
+      ? {
+          pendingPaymentCode,
+          customerPhone: o.customer.phone ?? null,
+        }
+      : {}),
     fulfilmentMethod: o.fulfilmentMethod as FulfilmentMethod,
     paymentMethod: o.paymentMethod as PaymentMethod,
     subtotalMinor: o.subtotalMinor,
@@ -140,6 +163,7 @@ function toOrderDetail(o: OrderDetailRow, maskExternalRefs = false): OrderDetail
     ...toOrderSummary(o),
     verifiedPaidMinor,
     overpaidMinor,
+    customerPhone: o.customer.phone ?? null,
     deliveryZoneId: o.deliveryZoneId,
     deliveryZoneName: o.deliveryZone?.name ?? null,
     deliveryZoneDescription: o.deliveryZone?.description ?? null,
@@ -175,6 +199,7 @@ function toOrderDetail(o: OrderDetailRow, maskExternalRefs = false): OrderDetail
       amountMinor: p.amountMinor,
       externalRef: maskExternalRefs ? maskCode(p.externalRef) : p.externalRef,
       checkoutRequestId: p.checkoutRequestId,
+      payerPhone: maskExternalRefs ? maskPhone(p.payerPhone) : p.payerPhone,
       verifiedAt: p.verifiedAt ? p.verifiedAt.toISOString() : null,
       failureReason: p.failureReason,
       createdAt: p.createdAt.toISOString(),
@@ -646,7 +671,7 @@ export async function listCustomerOrders(
     }),
   ]);
 
-  return { items: rows.map(toOrderSummary), total, page: query.page, pageSize: query.pageSize };
+  return { items: rows.map((r) => toOrderSummary(r)), total, page: query.page, pageSize: query.pageSize };
 }
 
 export async function getCustomerOrderById(orderId: number, customerId: number): Promise<OrderDetail> {
@@ -658,7 +683,10 @@ export async function getCustomerOrderById(orderId: number, customerId: number):
   return toOrderDetail(row);
 }
 
-export async function listInternalOrders(query: OrderListQuery): Promise<PaginatedResult<OrderSummary>> {
+export async function listInternalOrders(
+  query: OrderListQuery,
+  maskExternalRefs = false,
+): Promise<PaginatedResult<OrderSummary>> {
   const where: Prisma.OrderWhereInput = {
     ...(query.status ? { status: query.status } : {}),
     ...(query.paymentStatus ? { paymentStatus: query.paymentStatus } : {}),
@@ -716,7 +744,12 @@ export async function listInternalOrders(query: OrderListQuery): Promise<Paginat
   const byId = new Map(rows.map((r) => [r.id, r]));
   const ordered = pageIds.map((id) => byId.get(id)!).filter(Boolean);
 
-  return { items: ordered.map(toOrderSummary), total, page: query.page, pageSize: query.pageSize };
+  return {
+    items: ordered.map((r) => toOrderSummary(r, { maskExternalRefs, includeInternalFields: true })),
+    total,
+    page: query.page,
+    pageSize: query.pageSize,
+  };
 }
 
 export async function getInternalOrderById(orderId: number, maskExternalRefs = false): Promise<OrderDetail> {
@@ -803,13 +836,14 @@ export async function reportCustomerMpesaPayment(
   ip?: string,
 ): Promise<{ order: OrderDetail; deduplicated: boolean }> {
   const maskedCode = `******${input.transactionCode.slice(-4)}`;
+  const maskedPayer = maskPhone(input.payerPhone);
   const logAttempt = (action: string, detail: string) =>
     safeAudit({
       userId: customerId,
       action,
       entity: 'Order',
       entityId: orderId,
-      detail: `${detail}, code=${maskedCode}, amountMinor=${input.amountMinor}`,
+      detail: `${detail}, code=${maskedCode}, amountMinor=${input.amountMinor}${maskedPayer ? `, payerPhone=${maskedPayer}` : ''}`,
       ipAddress: ip,
     });
 
@@ -820,7 +854,8 @@ export async function reportCustomerMpesaPayment(
     if (
       existingIdem.orderId !== orderId ||
       existingIdem.externalRef !== input.transactionCode ||
-      existingIdem.amountMinor !== input.amountMinor
+      existingIdem.amountMinor !== input.amountMinor ||
+      (existingIdem.payerPhone ?? null) !== (input.payerPhone ?? null)
     ) {
       await logAttempt('PAYMENT_REPORT_FAILED', 'reason=idempotency_mismatch');
       throw conflict('Idempotency key already used for a different payment report.');
@@ -867,7 +902,8 @@ export async function reportCustomerMpesaPayment(
           if (
             dupTx.orderId !== orderId ||
             dupTx.externalRef !== input.transactionCode ||
-            dupTx.amountMinor !== input.amountMinor
+            dupTx.amountMinor !== input.amountMinor ||
+            (dupTx.payerPhone ?? null) !== (input.payerPhone ?? null)
           ) {
             throw conflict('Idempotency key already used for a different payment report.');
           }
@@ -896,6 +932,7 @@ export async function reportCustomerMpesaPayment(
             status: 'PENDING',
             amountMinor: input.amountMinor,
             externalRef: input.transactionCode,
+            payerPhone: input.payerPhone ?? null,
             idempotencyKey: input.idempotencyKey,
             recordedById: customerId,
           },
@@ -923,7 +960,8 @@ export async function reportCustomerMpesaPayment(
         if (
           idemRetry.orderId === orderId &&
           idemRetry.externalRef === input.transactionCode &&
-          idemRetry.amountMinor === input.amountMinor
+          idemRetry.amountMinor === input.amountMinor &&
+          (idemRetry.payerPhone ?? null) === (input.payerPhone ?? null)
         ) {
           const order = await prisma.order.findFirst({
             where: { id: orderId, customerId },

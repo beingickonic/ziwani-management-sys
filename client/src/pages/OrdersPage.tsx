@@ -89,7 +89,17 @@ export function OrdersPage() {
       header: 'Payment status',
       render: (o) => {
         const p = getCustomerPaymentStatusDisplay(o.paymentStatus, o.hasReportedPayment);
-        return <StatusDot tone={p.tone} hollow={p.hollow} label={p.label} />;
+        return (
+          <div className="flex flex-col gap-xs">
+            <StatusDot tone={p.tone} hollow={p.hollow} label={p.label} />
+            {o.pendingPaymentCode ? (
+              <span className="font-mono text-label-sm text-ink">{o.pendingPaymentCode}</span>
+            ) : null}
+            {o.hasReportedPayment && o.customerPhone ? (
+              <span className="text-label-sm text-ink-muted">{o.customerPhone}</span>
+            ) : null}
+          </div>
+        );
       },
     },
     {
@@ -156,7 +166,7 @@ export function OrdersPage() {
                   : 'border-border bg-white text-ink hover:bg-surface-subtle'
               }`}
             >
-              Payment reported
+              Pending verification
             </button>
           </div>
 
