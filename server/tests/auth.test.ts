@@ -141,9 +141,13 @@ describe('session', () => {
 });
 
 describe('health', () => {
-  it('reports database connectivity', async () => {
-    const res = await request(app).get('/api/health');
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ status: 'ok', database: 'connected' });
+  it('reports app health without DB and database connectivity on /api/health/db', async () => {
+    const appRes = await request(app).get('/api/health');
+    expect(appRes.status).toBe(200);
+    expect(appRes.body).toEqual({ ok: true });
+
+    const dbRes = await request(app).get('/api/health/db');
+    expect(dbRes.status).toBe(200);
+    expect(dbRes.body).toEqual({ ok: true });
   });
 });

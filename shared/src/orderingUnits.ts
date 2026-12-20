@@ -1,4 +1,4 @@
-import type { FulfilmentMethod, PaymentMethod, PaymentStatus } from './constants';
+import type { FulfilmentMethod, PaymentMethod, PaymentStatus } from './constants.js';
 
 export const MPESA_STK_TTL_MINUTES = 45;
 export const MANUAL_VERIFICATION_TTL_MINUTES = 24 * 60;

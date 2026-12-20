@@ -28,7 +28,7 @@ import type {
   VaccineTargetType,
   WithdrawalRestrictionType,
   WithdrawalStatus,
-} from './constants';
+} from './constants.js';
 
 export interface AuthUser {
   id: number;
@@ -1109,7 +1109,7 @@ export interface StockReservationItem {
   orderId: number;
   productId: number;
   quantityUnits: number;
-  status: import('./constants').StockReservationStatus;
+  status: import('./constants.js').StockReservationStatus;
   expiresAt: string | null;
   releasedAt: string | null;
   fulfilledAt: string | null;
@@ -1118,8 +1118,8 @@ export interface StockReservationItem {
 export interface OrderStatusHistoryItem {
   id: number;
   orderId: number;
-  fromStatus: import('./constants').OrderStatus | null;
-  toStatus: import('./constants').OrderStatus;
+  fromStatus: import('./constants.js').OrderStatus | null;
+  toStatus: import('./constants.js').OrderStatus;
   actorId: number | null;
   actorName: string | null;
   reason: string | null;
@@ -1129,8 +1129,8 @@ export interface OrderStatusHistoryItem {
 export interface PaymentTransactionItem {
   id: number;
   orderId: number;
-  method: import('./constants').PaymentMethod;
-  status: import('./constants').PaymentTransactionStatus;
+  method: import('./constants.js').PaymentMethod;
+  status: import('./constants.js').PaymentTransactionStatus;
   amountMinor: number;
   externalRef: string | null;
   checkoutRequestId: string | null;
@@ -1145,7 +1145,7 @@ export interface RefundItem {
   orderId: number;
   paymentTransactionId: number;
   amountMinor: number;
-  status: import('./constants').RefundStatus;
+  status: import('./constants.js').RefundStatus;
   reason: string;
   externalRef: string | null;
   processedAt: string | null;
@@ -1164,7 +1164,7 @@ export interface DeliveryItem {
   carrierName: string | null;
   parcelReference: string | null;
   stageName: string | null;
-  status: import('./constants').DeliveryStatus;
+  status: import('./constants.js').DeliveryStatus;
   attemptCount: number;
   scheduledDate: string | null;
   assignedAt: string | null;
@@ -1182,10 +1182,10 @@ export interface DispatchDeliveryItem {
   id: number;
   orderId: number;
   orderNumber: string;
-  orderStatus: import('./constants').OrderStatus;
-  paymentStatus: import('./constants').PaymentStatus;
+  orderStatus: import('./constants.js').OrderStatus;
+  paymentStatus: import('./constants.js').PaymentStatus;
   deliveryMode: DeliveryMode;
-  status: import('./constants').DeliveryStatus;
+  status: import('./constants.js').DeliveryStatus;
   zoneId: number | null;
   zoneName: string | null;
   zoneDescription: string | null;
@@ -1223,7 +1223,7 @@ export interface DriverDeliveryItem {
   orderId: number;
   orderNumber: string;
   deliveryMode: DeliveryMode;
-  status: import('./constants').DeliveryStatus;
+  status: import('./constants.js').DeliveryStatus;
   zoneName: string | null;
   zoneDescription: string | null;
   deliveryFeeMinor: number;
@@ -1257,13 +1257,13 @@ export interface OrderSummary {
   orderNumber: string;
   customerId: number;
   customerName: string;
-  status: import('./constants').OrderStatus;
-  paymentStatus: import('./constants').PaymentStatus;
+  status: import('./constants.js').OrderStatus;
+  paymentStatus: import('./constants.js').PaymentStatus;
   hasReportedPayment: boolean;
   pendingPaymentCode?: string | null;
   customerPhone?: string | null;
-  fulfilmentMethod: import('./constants').FulfilmentMethod;
-  paymentMethod: import('./constants').PaymentMethod;
+  fulfilmentMethod: import('./constants.js').FulfilmentMethod;
+  paymentMethod: import('./constants.js').PaymentMethod;
   subtotalMinor: number;
   deliveryFeeMinor: number;
   totalMinor: number;
@@ -1291,7 +1291,7 @@ export interface OrderDetail extends OrderSummary {
 export interface FinanceCategoryRecord {
   id: number;
   name: string;
-  type: import('./constants').FinanceEntryType;
+  type: import('./constants.js').FinanceEntryType;
   isActive: boolean;
   entryCount: number;
   createdAt: string;
@@ -1302,12 +1302,12 @@ export interface FinanceEntryRecord {
   id: number;
   entryDate: string;
   nairobiDate: string;
-  type: import('./constants').FinanceEntryType;
+  type: import('./constants.js').FinanceEntryType;
   categoryId: number;
   categoryName: string;
   amountMinor: number;
   description: string;
-  sourceType: import('./constants').FinanceSourceType | null;
+  sourceType: import('./constants.js').FinanceSourceType | null;
   sourceId: number | null;
   createdById: number;
   createdByName: string;
@@ -1323,7 +1323,7 @@ export interface FinanceEntryRecord {
 export interface FinanceCategorySummaryItem {
   categoryId: number;
   categoryName: string;
-  type: import('./constants').FinanceEntryType;
+  type: import('./constants.js').FinanceEntryType;
   totalMinor: number;
   entryCount: number;
 }
@@ -1354,7 +1354,7 @@ export interface SupplierSummary {
   contactPerson: string | null;
   phone: string | null;
   email: string | null;
-  category: import('./constants').SupplierCategory;
+  category: import('./constants.js').SupplierCategory;
   address: string | null;
   notes: string | null;
   isActive: boolean;
@@ -1399,7 +1399,7 @@ export interface SupplierPaymentRecord {
   paymentDate: string;
   nairobiDate: string;
   amountMinor: number;
-  method: import('./constants').SupplierPaymentMethod;
+  method: import('./constants.js').SupplierPaymentMethod;
   reference: string | null;
   notes: string | null;
   financeCategoryId: number;
@@ -1480,7 +1480,7 @@ export interface ReportColumnDef {
 export interface ReportResponse<
   TRow = Record<string, string | number | boolean | null>,
 > {
-  slug: import('./constants').ReportSlug;
+  slug: import('./constants.js').ReportSlug;
   title: string;
   range: { from: string; to: string; days: number; clampedToToday: boolean };
   comparisonRange: { from: string; to: string; days: number } | null;
@@ -1493,5 +1493,5 @@ export interface ReportResponse<
   rows: TRow[];
   totals: Record<string, string | number | null>;
   notes: string[];
-  definitions: import('./reportDefinitions').ReportDefinitionMeta;
+  definitions: import('./reportDefinitions.js').ReportDefinitionMeta;
 }

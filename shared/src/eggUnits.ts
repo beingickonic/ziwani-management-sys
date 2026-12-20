@@ -1,4 +1,4 @@
-import type { FlockPurpose, PoultryType } from './constants';
+import type { FlockPurpose, PoultryType } from './constants.js';
 
 export function isLayingEligible(poultryType: PoultryType, purpose: FlockPurpose | null): boolean {
   if (purpose === 'EGG_PRODUCTION' || purpose === 'DUAL_PURPOSE') return true;

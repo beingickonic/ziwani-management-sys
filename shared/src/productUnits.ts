@@ -1,4 +1,4 @@
-import type { ProductAvailabilityStatus } from './constants';
+import type { ProductAvailabilityStatus } from './constants.js';
 
 export const MAX_SAFE_PRODUCT_UNITS = 10_000_000;
 

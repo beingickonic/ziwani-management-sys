@@ -1,4 +1,4 @@
-import { CURRENCY_LABEL, MINOR_UNITS_PER_SHILLING } from './constants';
+import { CURRENCY_LABEL, MINOR_UNITS_PER_SHILLING } from './constants.js';
 
 /**
  * Format an integer amount of minor units (cents) as "KSh 1,234" or "KSh 1,234.50".

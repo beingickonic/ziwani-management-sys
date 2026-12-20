@@ -1,9 +1,17 @@
 import { config as loadDotenv } from 'dotenv';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 
-// Loads server/.env when present. Variables already set in the environment win.
-loadDotenv({ path: resolve(import.meta.dirname, '../../.env'), quiet: true });
+// Load local server/.env only outside Vercel/production; existing process.env values always win.
+if (!process.env.VERCEL && process.env.NODE_ENV !== 'production') {
+  const envPath = [resolve(process.cwd(), 'server/.env'), resolve(process.cwd(), '.env')].find((p) =>
+    existsSync(p),
+  );
+  if (envPath) {
+    loadDotenv({ path: envPath, quiet: true });
+  }
+}
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -36,7 +44,7 @@ function load() {
     jwtSecret: env.JWT_SECRET,
     databaseUrl: env.DATABASE_URL,
     port: env.PORT,
-    clientOrigin: env.CLIENT_ORIGIN,
+    clientOrigin: env.CLIENT_ORIGIN.replace(/\/+$/, ''),
     sessionHours: env.SESSION_HOURS,
     loginLockMinutes: env.LOGIN_LOCK_MINUTES,
     loginRateLimitMax: env.LOGIN_RATE_LIMIT_MAX,

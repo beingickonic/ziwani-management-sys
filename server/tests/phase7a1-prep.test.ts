@@ -1,7 +1,10 @@
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import apiApp from '../../api/index';
+import { createApp } from '../src/app';
 import { HttpError } from '../src/lib/httpError';
+import { prisma } from '../src/lib/prisma';
+import { errorHandler } from '../src/middleware/errorHandler';
 import {
   isRetryableFeedLockError,
   runWithLockRetry as runFeedLockRetry,
@@ -12,16 +15,84 @@ import {
 } from '../src/services/medication.service';
 
 describe('Phase 7A-1 — Serverless entry and retry predicates', () => {
-  it('serves /api/health as JSON and returns JSON 404 for unknown /api routes via api/index.ts', async () => {
+  it('serves /api/health without DB, /api/health/db with SELECT 1 (200/503), and returns JSON 404 for unknown /api routes via api/index.ts', async () => {
+    const querySpy = vi.spyOn(prisma, '$queryRaw');
     const health = await request(apiApp).get('/api/health');
     expect(health.status).toBe(200);
     expect(health.headers['content-type']).toContain('application/json');
-    expect(health.body).toHaveProperty('status', 'ok');
+    expect(health.body).toEqual({ ok: true });
+    expect(querySpy).not.toHaveBeenCalled();
+    querySpy.mockRestore();
+
+    const dbHealth = await request(apiApp).get('/api/health/db');
+    expect(dbHealth.status).toBe(200);
+    expect(dbHealth.headers['content-type']).toContain('application/json');
+    expect(dbHealth.body).toEqual({ ok: true });
+
+    const errorLogSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failSpy = vi
+      .spyOn(prisma, '$queryRaw')
+      .mockRejectedValueOnce(new Error('postgresql://user:supersecret@ep-test/neondb connection refused'));
+    const dbDown = await request(createApp()).get('/api/health/db');
+    failSpy.mockRestore();
+    errorLogSpy.mockRestore();
+    expect(dbDown.status).toBe(503);
+    expect(dbDown.headers['content-type']).toContain('application/json');
+    expect(dbDown.body).toEqual({ ok: false });
 
     const missing = await request(apiApp).get('/api/definitely-missing-endpoint');
     expect(missing.status).toBe(404);
     expect(missing.headers['content-type']).toContain('application/json');
     expect(typeof missing.body.error).toBe('string');
+  });
+
+  it('logs error name, Prisma code, redacted message, and redacted stack while returning a generic 500 response', () => {
+    const errorLogSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fakeErr = Object.assign(
+      new Error(
+        'Query failed for postgresql://admin:myPass123@host/db with Bearer abc.def.ghi token=s3cr3t ziwani_session=xyz123',
+      ),
+      {
+        name: 'PrismaClientKnownRequestError',
+        code: 'P1001',
+      },
+    );
+    fakeErr.stack = `${fakeErr.name}: ${fakeErr.message}\n    at prisma.test (server.ts:1:1)\n    password=topsecret eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature123`;
+
+    let statusCode = 0;
+    let jsonBody: unknown;
+    const res = {
+      status(code: number) {
+        statusCode = code;
+        return this;
+      },
+      json(body: unknown) {
+        jsonBody = body;
+        return this;
+      },
+    };
+
+    errorHandler(fakeErr, {} as never, res as never, () => {});
+    const calls = errorLogSpy.mock.calls;
+    errorLogSpy.mockRestore();
+
+    expect(statusCode).toBe(500);
+    expect(jsonBody).toEqual({ error: 'Something went wrong. Try again.' });
+    expect(calls).toHaveLength(1);
+    const logged = calls[0]?.[1] as { name: string; code?: string; message: string; stack?: string };
+    expect(logged.name).toBe('PrismaClientKnownRequestError');
+    expect(logged.code).toBe('P1001');
+    expect(logged.message).toContain('[REDACTED_DATABASE_URL]');
+    expect(logged.message).toContain('Bearer [REDACTED]');
+    expect(logged.message).toContain('token=[REDACTED]');
+    expect(logged.message).toContain('ziwani_session=[REDACTED]');
+    expect(logged.message).not.toContain('myPass123');
+    expect(logged.message).not.toContain('s3cr3t');
+    expect(logged.message).not.toContain('xyz123');
+    expect(logged.stack).toContain('password=[REDACTED]');
+    expect(logged.stack).toContain('[REDACTED_JWT]');
+    expect(logged.stack).not.toContain('topsecret');
+    expect(logged.stack).not.toContain('signature123');
   });
 
   it('recognizes Prisma P2034, PostgreSQL 40P01/40001, and SQLite lock errors in medication retry predicate', () => {

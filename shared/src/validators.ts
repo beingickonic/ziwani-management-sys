@@ -40,9 +40,9 @@ import {
   VACCINE_TARGET_TYPES,
   WITHDRAWAL_RESTRICTION_TYPES,
   WITHDRAWAL_STATUSES,
-} from './constants';
-import { hasAtMostThreeDecimals } from './feedUnits';
-import { isValidHttpsImageUrl, MAX_SAFE_PRODUCT_UNITS } from './productUnits';
+} from './constants.js';
+import { hasAtMostThreeDecimals } from './feedUnits.js';
+import { isValidHttpsImageUrl, MAX_SAFE_PRODUCT_UNITS } from './productUnits.js';
 
 export const emailSchema = z
   .string({ required_error: 'Enter your email' })

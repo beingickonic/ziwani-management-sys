@@ -1,4 +1,4 @@
-import type { ReportSlug } from './constants';
+import type { ReportSlug } from './constants.js';
 
 export interface ReportDefinitionMetric {
   name: string;

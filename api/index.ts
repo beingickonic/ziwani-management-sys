@@ -1,4 +1,4 @@
-import { createApp } from '../server/src/app';
+import { createApp } from '@ziwani/server/app';
 
 const app = createApp();
 

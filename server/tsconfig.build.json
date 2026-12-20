@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist",
+    "rootDir": "src",
+    "module": "CommonJS",
+    "moduleResolution": "Bundler",
+    "declaration": false
+  },
+  "include": ["src"],
+  "exclude": ["src/scripts", "tests", "prisma"]
+}

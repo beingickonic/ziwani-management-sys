@@ -1,4 +1,4 @@
-import type { MedicationBaseUnit } from './constants';
+import type { MedicationBaseUnit } from './constants.js';
 
 const MILLI_FACTOR = 1000;
 export const MAX_MEDICATION_BASE_UNITS = 10_000_000;
