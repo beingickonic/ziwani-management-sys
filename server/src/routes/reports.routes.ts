@@ -1,4 +1,4 @@
-import { reportQuerySchema, reportSlugSchema } from '@ziwani/shared';
+import { reportExportLogSchema, reportQuerySchema, reportSlugSchema } from '@ziwani/shared';
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler';
 import { requireAuth, requireRole } from '../middleware/auth';
@@ -46,5 +46,24 @@ reportsRouter.get(
     const slug = reportSlugSchema.parse(req.params.slug);
     const query = reportQuerySchema.parse(req.query);
     res.json(await generateReport(slug, query));
+  }),
+);
+
+reportsRouter.post(
+  '/:slug/export-log',
+  asyncHandler(async (req, res) => {
+    const slug = reportSlugSchema.parse(req.params.slug);
+    const body = reportExportLogSchema.parse(req.body);
+
+    await audit({
+      userId: req.auth!.user.id,
+      action: 'REPORT_EXPORTED',
+      entity: 'Report',
+      entityId: slug,
+      detail: `format=${body.format}, from=${body.from}, to=${body.to}${body.rowCount !== undefined ? `, rows=${body.rowCount}` : ''}`,
+      ipAddress: req.ip,
+    });
+
+    res.status(204).end();
   }),
 );

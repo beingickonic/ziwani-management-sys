@@ -70,4 +70,10 @@ export const reportsService = {
 
     return filename;
   },
+
+  logPdfExport: (slug: ReportSlug, payload: { from: string; to: string; rowCount?: number }) =>
+    api<void>(`/api/reports/${slug}/export-log`, {
+      method: 'POST',
+      body: { format: 'PDF', ...payload },
+    }),
 };

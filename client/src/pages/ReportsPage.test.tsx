@@ -21,6 +21,11 @@ import { ReportsPage } from './ReportsPage';
 const useAuthMock = vi.fn();
 vi.mock('../features/auth/AuthContext', () => ({ useAuth: () => useAuthMock() }));
 
+const exportReportPdfMock = vi.fn();
+vi.mock('../lib/reportPdf', () => ({
+  exportReportPdf: (...args: unknown[]) => exportReportPdfMock(...args),
+}));
+
 function makeReport(slug: ReportSlug, overrides: Partial<ReportResponse> = {}): ReportResponse {
   const def = REPORT_DEFINITIONS[slug];
   return {
@@ -100,6 +105,7 @@ function renderReports(initialEntry = '/reports') {
 describe('ReportsPage', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    exportReportPdfMock.mockReset();
     useAuthMock.mockReturnValue({
       user: { id: 1, fullName: 'Admin User', email: 'admin@ziwani.local', role: 'ADMIN' as Role },
     });
@@ -391,5 +397,99 @@ describe('ReportsPage', () => {
     const stackedList = await screen.findByRole('list', { name: 'Supplier payments and balances breakdown table' });
     expect(stackedList).toHaveClass('md:hidden');
     expect(within(stackedList).getByText('Supplier payments and balances row 1')).toBeInTheDocument();
+  });
+
+  it('exports PDF via lazy generator, shows loading and disabled state while exporting, and calls audit export-log', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(reportsService, 'get').mockResolvedValue(makeReport('finance-pnl'));
+    const logSpy = vi.spyOn(reportsService, 'logPdfExport').mockResolvedValue(undefined);
+
+    let resolvePdf!: (filename: string) => void;
+    exportReportPdfMock.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          resolvePdf = resolve;
+        }),
+    );
+
+    renderReports('/reports?report=finance-pnl');
+    await screen.findByRole('heading', { name: 'Income and expenses (P&L)' });
+
+    const pdfButton = screen.getByRole('button', { name: 'Export PDF' });
+    const csvButton = screen.getByRole('button', { name: 'Export CSV' });
+    await user.click(pdfButton);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Exporting PDF…' })).toBeDisabled();
+    });
+    expect(csvButton).toBeDisabled();
+    expect(exportReportPdfMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        report: expect.objectContaining({ slug: 'finance-pnl' }),
+        compare: false,
+        generatedBy: 'Admin User',
+      }),
+    );
+
+    resolvePdf('ziwani-finance-pnl-2026-11-21-to-2026-12-20.pdf');
+    await waitFor(() => {
+      expect(logSpy).toHaveBeenCalledWith('finance-pnl', {
+        from: '2026-11-21',
+        to: '2026-12-20',
+        rowCount: 1,
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Export PDF' })).not.toBeDisabled();
+    });
+  });
+
+  it('shows an inline error banner and re-enables Export PDF when PDF generation fails', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(reportsService, 'get').mockResolvedValue(makeReport('sales'));
+    const logSpy = vi.spyOn(reportsService, 'logPdfExport').mockResolvedValue(undefined);
+    exportReportPdfMock.mockRejectedValueOnce(new Error('PDF engine failed to render.'));
+
+    renderReports('/reports?report=sales');
+    await screen.findByRole('heading', { name: 'Sales' });
+
+    await user.click(screen.getByRole('button', { name: 'Export PDF' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('PDF engine failed to render.');
+    expect(screen.getByRole('button', { name: 'Export PDF' })).not.toBeDisabled();
+    expect(logSpy).not.toHaveBeenCalled();
+  });
+
+  it('still succeeds PDF download when the PDF export audit log request fails', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(reportsService, 'get').mockResolvedValue(makeReport('suppliers'));
+    exportReportPdfMock.mockResolvedValueOnce('ziwani-suppliers-2026-11-21-to-2026-12-20.pdf');
+    const logSpy = vi
+      .spyOn(reportsService, 'logPdfExport')
+      .mockRejectedValueOnce(new ApiError(500, 'Audit unavailable'));
+
+    renderReports('/reports?report=suppliers');
+    await screen.findByRole('heading', { name: 'Supplier payments and balances' });
+
+    await user.click(screen.getByRole('button', { name: 'Export PDF' }));
+
+    await waitFor(() => {
+      expect(logSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      await screen.findByText('Downloaded ziwani-suppliers-2026-11-21-to-2026-12-20.pdf'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('formats KSh with two decimals and builds deterministic PDF filenames', async () => {
+    const actual = await vi.importActual<typeof import('../lib/reportPdf')>('../lib/reportPdf');
+    expect(actual.formatKshTwoDecimals(123_400)).toBe('KSh 1,234.00');
+    expect(actual.formatKshTwoDecimals(123_450)).toBe('KSh 1,234.50');
+    expect(actual.formatKshTwoDecimals(-1_050)).toBe('-KSh 10.50');
+    expect(actual.formatKshTwoDecimals(0)).toBe('KSh 0.00');
+    expect(actual.buildPdfFilename('finance-pnl', '2026-11-01', '2026-11-30')).toBe(
+      'ziwani-finance-pnl-2026-11-01-to-2026-11-30.pdf',
+    );
   });
 });

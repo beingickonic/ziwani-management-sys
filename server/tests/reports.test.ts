@@ -894,4 +894,67 @@ describe('Phase 8 Part A — Server-Only Reporting', () => {
     expect(log?.detail).toContain('from=2026-12-01');
     expect(log?.detail).toContain('to=2026-12-15');
   });
+
+  it('returns 401 for unauthenticated requests to POST /api/reports/:slug/export-log', async () => {
+    const res = await request(app)
+      .post('/api/reports/finance-pnl/export-log')
+      .send({ format: 'PDF', from: '2026-12-01', to: '2026-12-15', rowCount: 4 });
+    expect(res.status).toBe(401);
+  });
+
+  it('enforces RBAC on POST /api/reports/:slug/export-log allowing ADMIN and MANAGER and rejecting other roles with 403', async () => {
+    const admin = await makeAuthedAgent('ADMIN');
+    const manager = await makeAuthedAgent('MANAGER');
+    const worker = await makeAuthedAgent('WORKER');
+    const dispatcher = await makeAuthedAgent('DISPATCHER');
+    const driver = await makeAuthedAgent('DRIVER');
+    const customer = await makeAuthedAgent('CUSTOMER');
+    const payload = { format: 'PDF', from: '2026-12-01', to: '2026-12-15', rowCount: 5 };
+
+    expect((await admin.post('/api/reports/sales/export-log').send(payload)).status).toBe(204);
+    expect((await manager.post('/api/reports/sales/export-log').send(payload)).status).toBe(204);
+    for (const denied of [worker, dispatcher, driver, customer]) {
+      expect((await denied.post('/api/reports/sales/export-log').send(payload)).status).toBe(403);
+    }
+  });
+
+  it('returns 400 for invalid slug or invalid date range on POST /api/reports/:slug/export-log', async () => {
+    const admin = await makeAuthedAgent('ADMIN');
+    const badSlug = await admin
+      .post('/api/reports/not-a-report/export-log')
+      .send({ format: 'PDF', from: '2026-12-01', to: '2026-12-15' });
+    expect(badSlug.status).toBe(400);
+
+    const invertedRange = await admin
+      .post('/api/reports/sales/export-log')
+      .send({ format: 'PDF', from: '2026-12-15', to: '2026-12-01' });
+    expect(invertedRange.status).toBe(400);
+
+    const tooLong = await admin
+      .post('/api/reports/sales/export-log')
+      .send({ format: 'PDF', from: '2025-01-01', to: '2026-12-15' });
+    expect(tooLong.status).toBe(400);
+  });
+
+  it('writes a REPORT_EXPORTED audit log entry with format=PDF for POST /api/reports/:slug/export-log', async () => {
+    const admin = await makeAuthedAgent('ADMIN');
+    const res = await admin
+      .post('/api/reports/egg-production/export-log')
+      .send({ format: 'PDF', from: '2026-11-21', to: '2026-12-20', rowCount: 30 });
+    expect(res.status).toBe(204);
+
+    const log = await prisma.auditLog.findFirst({
+      where: {
+        userId: admin.user.id,
+        action: 'REPORT_EXPORTED',
+        entity: 'Report',
+        entityId: 'egg-production',
+      },
+    });
+    expect(log).not.toBeNull();
+    expect(log?.detail).toContain('format=PDF');
+    expect(log?.detail).toContain('from=2026-11-21');
+    expect(log?.detail).toContain('to=2026-12-20');
+    expect(log?.detail).toContain('rows=30');
+  });
 });

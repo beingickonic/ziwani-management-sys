@@ -68,3 +68,33 @@
     }
   }
 }
+
+@media print {
+  html,
+  body,
+  #root {
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+
+  aside,
+  [data-print-hide],
+  header.sticky,
+  nav[aria-label='Main'] {
+    display: none !important;
+  }
+
+  .lg\:pl-sidebar-width {
+    padding-left: 0 !important;
+  }
+
+  main#main {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+
+  section,
+  [aria-label='Report summary'] > div {
+    break-inside: avoid;
+  }
+}

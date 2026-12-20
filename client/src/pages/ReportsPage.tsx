@@ -17,9 +17,10 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
+  FileText,
   RefreshCw,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   BarChart,
@@ -37,6 +38,7 @@ import {
 import { ApiError } from '../lib/api';
 import { cn } from '../lib/cn';
 import { formatDate, formatNumber, formatShillingsCompact } from '../lib/format';
+import { useAuth } from '../features/auth/AuthContext';
 import { flocksService } from '../services/flocks';
 import { reportsService } from '../services/reports';
 import { currentNairobiMonthStart, todayNairobiDate } from './supplierLabels';
@@ -280,9 +282,11 @@ function validateDateRange(from: string, to: string, today: string): string | nu
 }
 
 export function ReportsPage() {
+  const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const toast = useToast();
   const today = useMemo(() => todayNairobiDate(), []);
+  const chartContainerRef = useRef<HTMLDivElement>(null);
 
   const reportParam = searchParams.get('report');
   const slug: ReportSlug = isReportSlug(reportParam) ? reportParam : 'egg-production';
@@ -319,7 +323,8 @@ export function ReportsPage() {
   const [activeSeriesKey, setActiveSeriesKey] = useState<string>('');
   const [defsOpen, setDefsOpen] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
-  const [csvError, setCsvError] = useState<string | null>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const dateValidationError = useMemo(() => validateDateRange(from, to, today), [from, to, today]);
 
@@ -350,7 +355,7 @@ export function ReportsPage() {
     setSortKey('');
     setSortDir('asc');
     setActiveSeriesKey('');
-    setCsvError(null);
+    setExportError(null);
   }, [slug]);
 
   useEffect(() => {
@@ -400,16 +405,48 @@ export function ReportsPage() {
 
   const handleDownloadCsv = async () => {
     if (dateValidationError) return;
-    setCsvError(null);
+    setExportError(null);
     setIsDownloading(true);
     try {
       const filename = await reportsService.downloadCsv(slug, queryParams);
       toast.show(`Downloaded ${filename}`, 'success');
     } catch (err) {
       const message = err instanceof ApiError ? err.message : 'Could not download CSV report. Try again.';
-      setCsvError(message);
+      setExportError(message);
     } finally {
       setIsDownloading(false);
+    }
+  };
+
+  const handleExportPdf = async () => {
+    if (dateValidationError || !report) return;
+    setExportError(null);
+    setIsExportingPdf(true);
+    try {
+      const { exportReportPdf } = await import('../lib/reportPdf');
+      const chartSvg = chartContainerRef.current?.querySelector('svg') ?? null;
+      const filename = await exportReportPdf({
+        report,
+        compare,
+        generatedBy: user?.fullName ?? 'Staff',
+        chartSvg,
+      });
+      void reportsService
+        .logPdfExport(slug, {
+          from: report.range.from,
+          to: report.range.to,
+          rowCount: report.rows.length,
+        })
+        .catch(() => {});
+      toast.show(`Downloaded ${filename}`, 'success');
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not export PDF report. Try again.';
+      setExportError(message);
+    } finally {
+      setIsExportingPdf(false);
     }
   };
 
@@ -537,21 +574,33 @@ export function ReportsPage() {
         title="Reports"
         description="Read-only farm performance, sales, finance, supplier, and feed summaries."
         actions={
-          <Button
-            variant="secondary"
-            className="min-h-[44px]"
-            onClick={() => void handleDownloadCsv()}
-            disabled={isDownloading || reportQuery.isLoading || dateValidationError !== null}
-          >
-            <Download className="h-4 w-4" aria-hidden="true" />
-            {isDownloading ? 'Exporting…' : 'Export CSV'}
-          </Button>
+          <div data-print-hide className="flex flex-wrap items-center gap-sm">
+            <Button
+              variant="secondary"
+              className="min-h-[44px]"
+              onClick={() => void handleDownloadCsv()}
+              disabled={isDownloading || isExportingPdf || reportQuery.isLoading || dateValidationError !== null}
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              {isDownloading ? 'Exporting…' : 'Export CSV'}
+            </Button>
+            <Button
+              variant="secondary"
+              className="min-h-[44px]"
+              onClick={() => void handleExportPdf()}
+              disabled={isExportingPdf || isDownloading || reportQuery.isLoading || !report || dateValidationError !== null}
+            >
+              <FileText className="h-4 w-4" aria-hidden="true" />
+              {isExportingPdf ? 'Exporting PDF…' : 'Export PDF'}
+            </Button>
+          </div>
         }
       />
 
       <div className="flex flex-col gap-lg lg:flex-row lg:items-start">
         {/* Desktop left report selector */}
         <nav
+          data-print-hide
           aria-label="Report list"
           className="hidden w-[240px] shrink-0 flex-col gap-xs rounded-panel border border-border bg-white p-sm lg:flex"
         >
@@ -578,7 +627,7 @@ export function ReportsPage() {
 
         <div className="flex min-w-0 flex-1 flex-col gap-lg">
           {/* Mobile report dropdown */}
-          <div className="lg:hidden">
+          <div data-print-hide className="lg:hidden">
             <SelectField
               label="Report"
               value={slug}
@@ -589,7 +638,7 @@ export function ReportsPage() {
           </div>
 
           {/* Filter bar */}
-          <Panel>
+          <Panel data-print-hide>
             <div className="flex flex-col gap-md">
               <div className="flex flex-wrap gap-xs" role="group" aria-label="Date range presets">
                 {PRESET_OPTIONS.map((opt) => {
@@ -661,12 +710,12 @@ export function ReportsPage() {
                 </div>
               ) : null}
 
-              {csvError ? (
+              {exportError ? (
                 <div
                   role="alert"
                   className="rounded-control border border-brick bg-surface-subtle px-md py-sm text-body-sm text-brick-text"
                 >
-                  {csvError}
+                  {exportError}
                 </div>
               ) : null}
             </div>
@@ -786,28 +835,30 @@ export function ReportsPage() {
                   </div>
                 ) : null}
                 <p className="mb-md text-body-sm text-ink-muted">{chartSummaryText}</p>
-                {report.series.points.length === 0 ? (
-                  <p className="text-body-sm text-ink-muted">No chart points for this period.</p>
-                ) : report.granularity === 'daily' ? (
-                  <LineChart
-                    data={lineData}
-                    ariaLabel={chartSummaryText}
-                    formatValue={(v) => formatChartValue(report.series.unit, v)}
-                  />
-                ) : (
-                  <BarChart
-                    series={report.series.series.map((s) => ({ name: s.label, color: s.color }))}
-                    data={barData}
-                    ariaLabel={chartSummaryText}
-                    formatValue={(v) => formatChartValue(report.series.unit, v)}
-                  />
-                )}
+                <div ref={chartContainerRef}>
+                  {report.series.points.length === 0 ? (
+                    <p className="text-body-sm text-ink-muted">No chart points for this period.</p>
+                  ) : report.granularity === 'daily' ? (
+                    <LineChart
+                      data={lineData}
+                      ariaLabel={chartSummaryText}
+                      formatValue={(v) => formatChartValue(report.series.unit, v)}
+                    />
+                  ) : (
+                    <BarChart
+                      series={report.series.series.map((s) => ({ name: s.label, color: s.color }))}
+                      data={barData}
+                      ariaLabel={chartSummaryText}
+                      formatValue={(v) => formatChartValue(report.series.unit, v)}
+                    />
+                  )}
+                </div>
               </Panel>
 
               {/* Data table */}
               <Panel title="Detailed breakdown" flush>
                 {report.rows.length > 0 && sortOptions.length > 0 ? (
-                  <div className="flex flex-wrap items-end gap-sm border-b border-border px-lg py-md">
+                  <div data-print-hide className="flex flex-wrap items-end gap-sm border-b border-border px-lg py-md">
                     <div className="min-w-[160px] flex-1 sm:flex-none">
                       <SelectField
                         label="Sort by"
@@ -857,7 +908,7 @@ export function ReportsPage() {
                 ) : null}
 
                 {totalPages > 1 ? (
-                  <div className="flex items-center justify-between gap-md border-t border-border px-lg py-md">
+                  <div data-print-hide className="flex items-center justify-between gap-md border-t border-border px-lg py-md">
                     <span className="text-body-sm text-ink-muted">
                       Page {safePage} of {totalPages}
                     </span>
@@ -893,9 +944,9 @@ export function ReportsPage() {
                 >
                   <span>How this is calculated</span>
                   {defsOpen ? (
-                    <ChevronUp className="h-5 w-5 text-ink-muted" aria-hidden="true" />
+                    <ChevronUp data-print-hide className="h-5 w-5 text-ink-muted" aria-hidden="true" />
                   ) : (
-                    <ChevronDown className="h-5 w-5 text-ink-muted" aria-hidden="true" />
+                    <ChevronDown data-print-hide className="h-5 w-5 text-ink-muted" aria-hidden="true" />
                   )}
                 </button>
                 {defsOpen ? (

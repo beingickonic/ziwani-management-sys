@@ -27,6 +27,7 @@ import {
   POULTRY_TYPES,
   PRODUCT_BASE_UNIT_TYPES,
   PRODUCT_CATEGORIES,
+  REPORT_MAX_RANGE_DAYS,
   REPORT_SLUGS,
   ROLES,
   SUPPLIER_CATEGORIES,
@@ -2076,3 +2077,38 @@ export const reportQuerySchema = z.object({
     .default(false),
 });
 export type ReportQuery = z.infer<typeof reportQuerySchema>;
+
+function inclusiveDaysBetweenIso(from: string, to: string): number {
+  const [fy = 2026, fm = 1, fd = 1] = from.split('-').map(Number);
+  const [ty = 2026, tm = 1, td = 1] = to.split('-').map(Number);
+  const start = Date.UTC(fy, fm - 1, fd);
+  const end = Date.UTC(ty, tm - 1, td);
+  return Math.floor((end - start) / 86_400_000) + 1;
+}
+
+export const reportExportLogSchema = z
+  .object({
+    from: isoDateStringSchema,
+    to: isoDateStringSchema,
+    rowCount: z.coerce.number().int().min(0).max(100_000).optional(),
+    format: z.literal('PDF').default('PDF'),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.from > v.to) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['from'],
+        message: 'Start date cannot be after end date.',
+      });
+      return;
+    }
+    if (inclusiveDaysBetweenIso(v.from, v.to) > REPORT_MAX_RANGE_DAYS) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['to'],
+        message: `Date range cannot exceed ${REPORT_MAX_RANGE_DAYS} days.`,
+      });
+    }
+  });
+export type ReportExportLogInput = z.infer<typeof reportExportLogSchema>;
