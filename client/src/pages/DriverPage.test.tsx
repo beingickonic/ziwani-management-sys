@@ -71,13 +71,13 @@ describe('DriverPage and /driver access', () => {
           <Route element={<RequireRole roles={['DRIVER']} />}>
             <Route path="/driver" element={<DriverPage />} />
           </Route>
-          <Route path="/deliveries" element={<LocationEcho />} />
+          <Route path="/orders" element={<LocationEcho />} />
         </Routes>
       </MemoryRouter>,
     );
 
     expect(screen.queryByText('My deliveries')).not.toBeInTheDocument();
-    expect(screen.getByTestId('loc')).toHaveTextContent('/deliveries');
+    expect(screen.getByTestId('loc')).toHaveTextContent('/orders');
   });
 
   it('orders ON_ROUTE deliveries before ASSIGNED and PROBLEM', async () => {
@@ -234,6 +234,40 @@ describe('DriverPage and /driver access', () => {
     await user.click(await screen.findByRole('button', { name: 'Start delivery' }));
     expect(await screen.findByText('This delivery was changed by the dispatcher')).toBeInTheDocument();
     await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(2));
+  });
+
+  it('shows the empty state "No deliveries assigned to you right now." when the driver has no deliveries', async () => {
+    vi.spyOn(driverService, 'listDeliveries').mockResolvedValueOnce([]);
+
+    render(
+      <MemoryRouter>
+        <DriverPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('No deliveries assigned to you right now.')).toBeInTheDocument();
+  });
+
+  it('shows the dispatcher-changed message after an action on a delivery cancelled while the page was open, and the card disappears after refresh', async () => {
+    vi.spyOn(driverService, 'listDeliveries')
+      .mockResolvedValueOnce([makeDelivery({ id: 14, orderNumber: 'ORD-CANCELLED', status: 'ASSIGNED' })])
+      .mockResolvedValue([]);
+    vi.spyOn(driverService, 'startDelivery').mockRejectedValueOnce(
+      new ApiError(409, 'This delivery has been cancelled.'),
+    );
+
+    const user = userEvent.setup({ delay: null });
+    render(
+      <MemoryRouter>
+        <DriverPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('ORD-CANCELLED')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Start delivery' }));
+
+    expect(await screen.findByText('This delivery was changed by the dispatcher')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('ORD-CANCELLED')).not.toBeInTheDocument());
   });
 
   it('shows unpaid order message on 409 payment gate error', async () => {

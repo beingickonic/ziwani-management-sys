@@ -391,6 +391,23 @@ describe('Phase 6A Step 2 — Dispatch, Drivers & Parcel Confirmation', () => {
     expect(prodAfter.reservedUnits).toBe(2);
   });
 
+  it('after a first failed attempt returns the delivery to ASSIGNED, start delivery works again with no invalid order transition and the order stays DISPATCHED', async () => {
+    const { d, dr1, driver1, bodaZone, createPaidDeliveryOrder } = await setupDeliveryFixture();
+    const { deliveryId, orderId } = await createPaidDeliveryOrder(bodaZone.id, 'retry-start');
+    await d.post(`/api/deliveries/${deliveryId}/assign`).send({ driverId: driver1.user.id });
+    expect((await dr1.post(`/api/deliveries/${deliveryId}/start`).send({})).status).toBe(200);
+
+    const failRes = await dr1.post(`/api/deliveries/${deliveryId}/fail`).send({ reason: 'CUSTOMER_UNREACHABLE' });
+    expect(failRes.status).toBe(200);
+    expect(failRes.body.delivery.status).toBe('ASSIGNED');
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe('DISPATCHED');
+
+    const restartRes = await dr1.post(`/api/deliveries/${deliveryId}/start`).send({});
+    expect(restartRes.status).toBe(200);
+    expect(restartRes.body.delivery.status).toBe('ON_ROUTE');
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe('DISPATCHED');
+  });
+
   it('notifies customer without full phone numbers or M-Pesa codes', async () => {
     const { d, dr1, driver1, cust, bodaZone, createPaidDeliveryOrder } = await setupDeliveryFixture();
     const { deliveryId } = await createPaidDeliveryOrder(bodaZone.id, 'notify-safe');

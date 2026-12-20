@@ -67,6 +67,7 @@ export function DriverPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pendingIds, setPendingIds] = useState<Record<number, boolean>>({});
   const [cardErrors, setCardErrors] = useState<Record<number, string>>({});
+  const [actionBanner, setActionBanner] = useState<string | null>(null);
   const [confirmDeliver, setConfirmDeliver] = useState<DriverDeliveryItem | null>(null);
   const [failTarget, setFailTarget] = useState<DriverDeliveryItem | null>(null);
   const [failReason, setFailReason] = useState<DeliveryFailureReason>(DELIVERY_FAILURE_REASONS[0]);
@@ -147,6 +148,7 @@ export function DriverPage() {
     if (inFlightRef.current.has(deliveryId)) return false;
     inFlightRef.current.add(deliveryId);
     setPendingIds((prev) => ({ ...prev, [deliveryId]: true }));
+    setActionBanner(null);
     setCardErrors((prev) => {
       const next = { ...prev };
       delete next[deliveryId];
@@ -159,9 +161,11 @@ export function DriverPage() {
       return true;
     } catch (err) {
       const mapped = mapActionError(err);
-      setCardErrors((prev) => ({ ...prev, [deliveryId]: mapped.message }));
       if (mapped.shouldRefresh) {
+        setActionBanner(mapped.message);
         await loadDeliveries(false);
+      } else {
+        setCardErrors((prev) => ({ ...prev, [deliveryId]: mapped.message }));
       }
       return false;
     } finally {
@@ -215,7 +219,7 @@ export function DriverPage() {
       setFailError(mapped.message);
       if (mapped.shouldRefresh) {
         setFailTarget(null);
-        setCardErrors((prev) => ({ ...prev, [failTarget.id]: mapped.message }));
+        setActionBanner(mapped.message);
         await loadDeliveries(false);
       }
     } finally {
@@ -249,6 +253,15 @@ export function DriverPage() {
           Refresh
         </Button>
       </header>
+
+      {actionBanner ? (
+        <div
+          role="alert"
+          className="rounded-md border border-brick/40 bg-brick-tint p-md text-body-sm text-brick-text"
+        >
+          {actionBanner}
+        </div>
+      ) : null}
 
       {loadError ? (
         <div

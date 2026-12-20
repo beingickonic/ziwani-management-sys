@@ -500,6 +500,6 @@ describe('Phase 4C.3 Checkout, Orders & Payment Reporting UI', () => {
     );
 
     expect(await screen.findByTestId('loc-path')).toHaveTextContent('/home/orders');
-    expect(await screen.findByText('My orders')).toBeInTheDocument();
+    expect(await screen.findByText('My Orders')).toBeInTheDocument();
   });
 });
