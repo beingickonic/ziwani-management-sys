@@ -32,6 +32,8 @@ import { PlaceholderPage } from '../pages/PlaceholderPage';
 import { ProductDetailPage } from '../pages/ProductDetailPage';
 import { ProductsPage } from '../pages/ProductsPage';
 import { RegisterPage } from '../pages/RegisterPage';
+import { SupplierDetailPage } from '../pages/SupplierDetailPage';
+import { SuppliersPage } from '../pages/SuppliersPage';
 import { TodayPage } from '../pages/TodayPage';
 import { UsersPage } from '../pages/UsersPage';
 import { PublicOnly, RequireAuth, RequireRole } from './RouteGuards';
@@ -61,7 +63,8 @@ export function App() {
           </Route>
           <Route element={<RequireRole roles={['ADMIN', 'MANAGER']} />}>
             <Route path="/finance" element={<FinancePage />} />
-            <Route path="/suppliers" element={<PlaceholderPage title="Suppliers" />} />
+            <Route path="/suppliers" element={<SuppliersPage />} />
+            <Route path="/suppliers/:id" element={<SupplierDetailPage />} />
             <Route path="/customers" element={<PlaceholderPage title="Customers" />} />
             <Route path="/reports" element={<PlaceholderPage title="Reports" />} />
           </Route>

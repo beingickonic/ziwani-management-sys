@@ -79,6 +79,11 @@ model User {
   deliveriesDriven           Delivery[]                @relation("DeliveryDriver")
   financeEntriesCreated      FinanceEntry[]            @relation("FinanceEntryCreatedBy")
   financeEntriesVoided       FinanceEntry[]            @relation("FinanceEntryVoidedBy")
+  suppliersCreated           Supplier[]                @relation("SupplierCreatedBy")
+  supplierDeliveriesCreated  SupplierDelivery[]        @relation("SupplierDeliveryCreatedBy")
+  supplierDeliveriesVoided   SupplierDelivery[]        @relation("SupplierDeliveryVoidedBy")
+  supplierPaymentsCreated    SupplierPayment[]         @relation("SupplierPaymentCreatedBy")
+  supplierPaymentsVoided     SupplierPayment[]         @relation("SupplierPaymentVoidedBy")
 
   @@index([role, status])
 }
@@ -1047,7 +1052,8 @@ model FinanceCategory {
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
 
-  entries   FinanceEntry[]
+  entries          FinanceEntry[]
+  supplierPayments SupplierPayment[]
 
   @@index([type, isActive])
 }
@@ -1078,4 +1084,84 @@ model FinanceEntry {
   @@index([entryDate, type])
   @@index([categoryId])
   @@index([voidedAt])
+}
+
+model Supplier {
+  id             Int                @id @default(autoincrement())
+  name           String
+  /// Lowercased trimmed name with collapsed spaces for database-level case-insensitive uniqueness
+  nameNormalized String             @unique
+  contactPerson  String?
+  phone          String?
+  email          String?
+  /// FEED | MEDICATION | EQUIPMENT | CHICKS | OTHER
+  category       String
+  address        String?
+  notes          String?
+  isActive       Boolean            @default(true)
+  createdById    Int
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  createdBy      User               @relation("SupplierCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  deliveries     SupplierDelivery[]
+  payments       SupplierPayment[]
+
+  @@index([category, isActive])
+  @@index([isActive])
+}
+
+model SupplierDelivery {
+  id           Int       @id @default(autoincrement())
+  supplierId   Int
+  deliveryDate DateTime
+  reference    String?
+  description  String
+  /// Positive integer in minor units (KES cents, > 0)
+  amountMinor  Int
+  notes        String?
+  /// Optional 1..5 delivery rating
+  rating       Int?
+  ratingNote   String?
+  voidedAt     DateTime?
+  voidedById   Int?
+  voidReason   String?
+  createdById  Int
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  supplier     Supplier  @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  createdBy    User      @relation("SupplierDeliveryCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  voidedBy     User?     @relation("SupplierDeliveryVoidedBy", fields: [voidedById], references: [id], onDelete: Restrict)
+
+  @@index([supplierId, deliveryDate])
+  @@index([supplierId, voidedAt])
+}
+
+model SupplierPayment {
+  id                Int             @id @default(autoincrement())
+  supplierId        Int
+  paymentDate       DateTime
+  /// Positive integer in minor units (KES cents, > 0)
+  amountMinor       Int
+  /// CASH | MPESA | BANK
+  method            String
+  reference         String?
+  notes             String?
+  financeCategoryId Int
+  voidedAt          DateTime?
+  voidedById        Int?
+  voidReason        String?
+  createdById       Int
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  supplier          Supplier        @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  financeCategory   FinanceCategory @relation(fields: [financeCategoryId], references: [id], onDelete: Restrict)
+  createdBy         User            @relation("SupplierPaymentCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  voidedBy          User?           @relation("SupplierPaymentVoidedBy", fields: [voidedById], references: [id], onDelete: Restrict)
+
+  @@index([supplierId, paymentDate])
+  @@index([supplierId, voidedAt])
+  @@index([financeCategoryId])
 }

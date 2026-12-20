@@ -24,7 +24,12 @@ export function buildFinanceCsv(entries: readonly FinanceEntryRecord[]): string 
     .join(',');
 
   const lines = entries.map((e) => {
-    const sourceLabel = e.sourceType === 'ORDER_PAYMENT' ? 'Order payment' : 'Manual';
+    const sourceLabel =
+      e.sourceType === 'ORDER_PAYMENT'
+        ? 'Order payment'
+        : e.sourceType === 'SUPPLIER_PAYMENT'
+          ? 'Supplier payment'
+          : 'Manual';
     const statusLabel = e.voidedAt ? 'Voided' : 'Active';
     const voidedInfo = e.voidedAt ? `${e.voidedAt}${e.voidReason ? ` (${e.voidReason})` : ''}` : 'No';
     return [

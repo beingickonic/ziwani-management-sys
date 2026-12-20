@@ -295,7 +295,12 @@ export function FinancePage() {
     {
       key: 'source',
       header: 'Source',
-      render: (e) => (e.sourceType === 'ORDER_PAYMENT' ? 'Order payment' : 'Manual'),
+      render: (e) =>
+        e.sourceType === 'ORDER_PAYMENT'
+          ? 'Order payment'
+          : e.sourceType === 'SUPPLIER_PAYMENT'
+            ? 'Supplier payment'
+            : 'Manual',
     },
     {
       key: 'status',
@@ -314,13 +319,15 @@ export function FinancePage() {
       render: (e) =>
         e.voidedAt ? (
           <span className="text-label-sm text-ink-muted">Voided</span>
+        ) : e.sourceType === 'SUPPLIER_PAYMENT' ? (
+          <span className="text-label-sm text-ink-muted">Void it from the supplier&apos;s Payments tab.</span>
+        ) : e.sourceType === 'ORDER_PAYMENT' ? (
+          <span className="text-label-sm text-ink-muted">Manage from the order.</span>
         ) : (
           <div className="flex flex-wrap justify-end gap-xs">
-            {e.sourceType === null ? (
-              <Button variant="secondary" onClick={() => openEditDrawer(e)}>
-                Edit
-              </Button>
-            ) : null}
+            <Button variant="secondary" onClick={() => openEditDrawer(e)}>
+              Edit
+            </Button>
             <Button
               variant="secondary"
               onClick={() => {
@@ -503,6 +510,7 @@ export function FinancePage() {
               { value: 'ALL', label: 'All sources' },
               { value: 'MANUAL', label: 'Manual' },
               { value: 'ORDER_PAYMENT', label: 'Order payment' },
+              { value: 'SUPPLIER_PAYMENT', label: 'Supplier payment' },
             ]}
             onChange={(e) => {
               setSourceFilter(e.target.value as 'ALL' | 'MANUAL' | FinanceSourceType);

@@ -247,7 +247,7 @@ export const FINANCE_ENTRY_TYPES = ['INCOME', 'EXPENSE'] as const;
 export type FinanceEntryType = (typeof FINANCE_ENTRY_TYPES)[number];
 
 /** Code-level registry of allowed FinanceEntry.sourceType values (null = manual entry). */
-export const FINANCE_SOURCE_TYPES = ['ORDER_PAYMENT'] as const;
+export const FINANCE_SOURCE_TYPES = ['ORDER_PAYMENT', 'SUPPLIER_PAYMENT'] as const;
 export type FinanceSourceType = (typeof FINANCE_SOURCE_TYPES)[number];
 
 export const DEFAULT_FINANCE_CATEGORIES: readonly { name: string; type: FinanceEntryType }[] = [
@@ -261,3 +261,19 @@ export const DEFAULT_FINANCE_CATEGORIES: readonly { name: string; type: FinanceE
   { name: 'Equipment and repairs', type: 'EXPENSE' },
   { name: 'Other expenses', type: 'EXPENSE' },
 ];
+
+// ─── Phase 5B: Suppliers ─────────────────────────────────────────────────────
+
+export const SUPPLIER_CATEGORIES = ['FEED', 'MEDICATION', 'EQUIPMENT', 'CHICKS', 'OTHER'] as const;
+export type SupplierCategory = (typeof SUPPLIER_CATEGORIES)[number];
+
+export const SUPPLIER_PAYMENT_METHODS = ['CASH', 'MPESA', 'BANK'] as const;
+export type SupplierPaymentMethod = (typeof SUPPLIER_PAYMENT_METHODS)[number];
+
+export const SUPPLIER_DEFAULT_FINANCE_CATEGORY: Record<SupplierCategory, string> = {
+  FEED: 'Feed purchases',
+  MEDICATION: 'Medication and vaccines',
+  EQUIPMENT: 'Equipment and repairs',
+  CHICKS: 'Other expenses',
+  OTHER: 'Other expenses',
+};

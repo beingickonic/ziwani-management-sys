@@ -1345,3 +1345,97 @@ export interface FinanceSummaryResponse {
   byCategory: FinanceCategorySummaryItem[];
   monthlyByYear: FinanceMonthlySummaryItem[];
 }
+
+// ─── Phase 5B: Suppliers ─────────────────────────────────────────────────────
+
+export interface SupplierSummary {
+  id: number;
+  name: string;
+  contactPerson: string | null;
+  phone: string | null;
+  email: string | null;
+  category: import('./constants').SupplierCategory;
+  address: string | null;
+  notes: string | null;
+  isActive: boolean;
+  totalDeliveriesMinor: number;
+  totalPaymentsMinor: number;
+  outstandingBalanceMinor: number;
+  averageRating: number | null;
+  ratingCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupplierDetail extends SupplierSummary {
+  defaultFinanceCategoryId: number | null;
+  defaultFinanceCategoryName: string | null;
+}
+
+export interface SupplierDeliveryRecord {
+  id: number;
+  supplierId: number;
+  deliveryDate: string;
+  nairobiDate: string;
+  reference: string | null;
+  description: string;
+  amountMinor: number;
+  notes: string | null;
+  rating: number | null;
+  ratingNote: string | null;
+  voidedAt: string | null;
+  voidedById: number | null;
+  voidedByName: string | null;
+  voidReason: string | null;
+  createdById: number;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupplierPaymentRecord {
+  id: number;
+  supplierId: number;
+  paymentDate: string;
+  nairobiDate: string;
+  amountMinor: number;
+  method: import('./constants').SupplierPaymentMethod;
+  reference: string | null;
+  notes: string | null;
+  financeCategoryId: number;
+  financeCategoryName: string;
+  voidedAt: string | null;
+  voidedById: number | null;
+  voidedByName: string | null;
+  voidReason: string | null;
+  createdById: number;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupplierStatementRow {
+  id: string;
+  kind: 'DELIVERY' | 'PAYMENT';
+  recordId: number;
+  nairobiDate: string;
+  reference: string | null;
+  description: string;
+  status: 'Active' | 'Voided';
+  debitMinor: number;
+  creditMinor: number;
+  runningBalanceMinor: number;
+  voidReason: string | null;
+}
+
+export interface SupplierStatementResponse {
+  supplierId: number;
+  supplierName: string;
+  from: string;
+  to: string;
+  openingBalanceMinor: number;
+  closingBalanceMinor: number;
+  totalDeliveriesMinor: number;
+  totalPaymentsMinor: number;
+  rows: SupplierStatementRow[];
+}

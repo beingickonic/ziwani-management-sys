@@ -28,6 +28,8 @@ import {
   PRODUCT_BASE_UNIT_TYPES,
   PRODUCT_CATEGORIES,
   ROLES,
+  SUPPLIER_CATEGORIES,
+  SUPPLIER_PAYMENT_METHODS,
   TREATMENT_EVENT_TYPES,
   TREATMENT_STATUSES,
   USER_STATUSES,
@@ -1853,3 +1855,209 @@ export const markCollectedSchema = z
   })
   .strict();
 export type MarkCollectedInput = z.infer<typeof markCollectedSchema>;
+
+// ─── Phase 5B: Suppliers ─────────────────────────────────────────────────────
+
+export function normalizeSupplierName(raw: string): string {
+  return raw.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+export function normalizeSupplierPhone(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const kenyan = normalizeKenyanMobilePhone(trimmed);
+  if (kenyan) return kenyan;
+  if (/^\+?\d{7,15}$/.test(trimmed)) return trimmed;
+  return null;
+}
+
+const optionalSupplierPhoneSchema = z
+  .string()
+  .trim()
+  .transform((val, ctx) => {
+    if (!val) return null;
+    const normalized = normalizeSupplierPhone(val);
+    if (!normalized) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Enter a valid Kenyan mobile number or a plain phone number (7 to 15 digits, optional leading +).',
+      });
+      return z.NEVER;
+    }
+    return normalized;
+  })
+  .nullable()
+  .optional();
+
+const optionalTrimmedString = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((v) => (v === '' ? null : v))
+    .nullable()
+    .optional();
+
+const optionalEmailSchema = z
+  .string()
+  .trim()
+  .max(160)
+  .transform((v, ctx) => {
+    if (v === '') return null;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Enter a valid email address.' });
+      return z.NEVER;
+    }
+    return v.toLowerCase();
+  })
+  .nullable()
+  .optional();
+
+export const supplierCategorySchema = z.enum(SUPPLIER_CATEGORIES);
+export const supplierPaymentMethodSchema = z.enum(SUPPLIER_PAYMENT_METHODS);
+
+export const createSupplierSchema = z
+  .object({
+    name: z
+      .string({ required_error: 'Enter the supplier name' })
+      .trim()
+      .min(2, 'Supplier name must be at least 2 characters')
+      .max(120, 'Supplier name must be 120 characters or fewer'),
+    category: supplierCategorySchema,
+    contactPerson: optionalTrimmedString(120),
+    phone: optionalSupplierPhoneSchema,
+    email: optionalEmailSchema,
+    address: optionalTrimmedString(250),
+    notes: optionalTrimmedString(1000),
+  })
+  .strict();
+export type CreateSupplierInput = z.infer<typeof createSupplierSchema>;
+
+export const updateSupplierSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(2, 'Supplier name must be at least 2 characters')
+      .max(120, 'Supplier name must be 120 characters or fewer')
+      .optional(),
+    category: supplierCategorySchema.optional(),
+    contactPerson: optionalTrimmedString(120),
+    phone: optionalSupplierPhoneSchema,
+    email: optionalEmailSchema,
+    address: optionalTrimmedString(250),
+    notes: optionalTrimmedString(1000),
+  })
+  .strict()
+  .refine((v) => Object.values(v).some((x) => x !== undefined), {
+    message: 'Provide at least one field to update.',
+  });
+export type UpdateSupplierInput = z.infer<typeof updateSupplierSchema>;
+
+export const supplierListQuerySchema = z.object({
+  search: z.string().trim().max(120).optional(),
+  category: supplierCategorySchema.optional(),
+  isActive: z
+    .union([z.boolean(), z.enum(['true', 'false']).transform((v) => v === 'true')])
+    .optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+export type SupplierListQuery = z.infer<typeof supplierListQuerySchema>;
+
+export const createSupplierDeliverySchema = z
+  .object({
+    deliveryDate: isoDateStringSchema,
+    reference: optionalTrimmedString(100),
+    description: z
+      .string({ required_error: 'Enter a description' })
+      .trim()
+      .min(2, 'Description must be at least 2 characters')
+      .max(300, 'Description must be 300 characters or fewer'),
+    amountMinor: z
+      .number({ required_error: 'Enter an amount' })
+      .int('Amount must be an integer in minor units')
+      .positive('Amount must be greater than zero')
+      .max(2_147_483_647, 'Amount exceeds maximum supported value'),
+    notes: optionalTrimmedString(1000),
+    rating: z
+      .number()
+      .int('Rating must be a whole number from 1 to 5')
+      .min(1, 'Rating must be between 1 and 5')
+      .max(5, 'Rating must be between 1 and 5')
+      .nullable()
+      .optional(),
+    ratingNote: optionalTrimmedString(500),
+  })
+  .strict();
+export type CreateSupplierDeliveryInput = z.infer<typeof createSupplierDeliverySchema>;
+
+export const updateSupplierDeliverySchema = z
+  .object({
+    deliveryDate: isoDateStringSchema.optional(),
+    reference: optionalTrimmedString(100),
+    description: z
+      .string()
+      .trim()
+      .min(2, 'Description must be at least 2 characters')
+      .max(300, 'Description must be 300 characters or fewer')
+      .optional(),
+    amountMinor: z
+      .number()
+      .int('Amount must be an integer in minor units')
+      .positive('Amount must be greater than zero')
+      .max(2_147_483_647, 'Amount exceeds maximum supported value')
+      .optional(),
+    notes: optionalTrimmedString(1000),
+    rating: z
+      .number()
+      .int('Rating must be a whole number from 1 to 5')
+      .min(1, 'Rating must be between 1 and 5')
+      .max(5, 'Rating must be between 1 and 5')
+      .nullable()
+      .optional(),
+    ratingNote: optionalTrimmedString(500),
+  })
+  .strict()
+  .refine((v) => Object.values(v).some((x) => x !== undefined), {
+    message: 'Provide at least one field to update.',
+  });
+export type UpdateSupplierDeliveryInput = z.infer<typeof updateSupplierDeliverySchema>;
+
+export const voidSupplierRecordSchema = z
+  .object({
+    reason: z
+      .string({ required_error: 'Enter a reason' })
+      .trim()
+      .min(3, 'Reason must be at least 3 characters')
+      .max(300, 'Reason must be 300 characters or fewer'),
+  })
+  .strict();
+export type VoidSupplierRecordInput = z.infer<typeof voidSupplierRecordSchema>;
+
+export const createSupplierPaymentSchema = z
+  .object({
+    paymentDate: isoDateStringSchema,
+    amountMinor: z
+      .number({ required_error: 'Enter an amount' })
+      .int('Amount must be an integer in minor units')
+      .positive('Amount must be greater than zero')
+      .max(2_147_483_647, 'Amount exceeds maximum supported value'),
+    method: supplierPaymentMethodSchema,
+    reference: optionalTrimmedString(100),
+    notes: optionalTrimmedString(1000),
+    financeCategoryId: z.number().int().positive('Select a valid finance category').optional(),
+  })
+  .strict();
+export type CreateSupplierPaymentInput = z.infer<typeof createSupplierPaymentSchema>;
+
+export const supplierStatementQuerySchema = z
+  .object({
+    from: isoDateStringSchema.optional(),
+    to: isoDateStringSchema.optional(),
+  })
+  .refine((v) => !v.from || !v.to || v.from <= v.to, {
+    message: 'Start date cannot be after end date.',
+    path: ['from'],
+  });
+export type SupplierStatementQuery = z.infer<typeof supplierStatementQuerySchema>;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatKsh, shillingsToMinor } from './money';
+import { formatKsh, kshInputToMinor, shillingsToMinor } from './money';
 
 describe('formatKsh', () => {
   it('formats whole shillings', () => {
@@ -18,5 +18,10 @@ describe('formatKsh', () => {
   });
   it('converts shillings to minor units', () => {
     expect(shillingsToMinor(12)).toBe(1200);
+  });
+  it('converts formatted KSh input "1,234.56" to 123456 minor units with half-up rounding', () => {
+    expect(kshInputToMinor('1,234.56')).toBe(123456);
+    expect(kshInputToMinor('19.995')).toBe(2000);
+    expect(kshInputToMinor('0.01')).toBe(1);
   });
 });

@@ -170,4 +170,71 @@ describe('Phase 5A Finance UI & CSV Export', () => {
     expect(hasFinance('DRIVER')).toBe(false);
     expect(hasFinance('CUSTOMER')).toBe(false);
   });
+
+  it('displays SUPPLIER_PAYMENT as "Supplier payment" in FinancePage source column, filter, and CSV export', async () => {
+    const supplierEntry = {
+      ...sampleEntries[0]!,
+      id: 99,
+      type: 'EXPENSE' as const,
+      sourceType: 'SUPPLIER_PAYMENT' as const,
+      sourceId: 42,
+      description: 'Supplier payment: Meru Millers',
+    };
+    vi.spyOn(financeService, 'listCategories').mockResolvedValue(sampleCategories);
+    vi.spyOn(financeService, 'getSummary').mockResolvedValue(sampleSummary);
+    vi.spyOn(financeService, 'listEntries').mockResolvedValue({
+      items: [supplierEntry],
+      total: 1,
+      page: 1,
+      pageSize: 50,
+    });
+
+    renderFinance();
+
+    expect((await screen.findAllByText('Supplier payment: Meru Millers')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole('option', { name: 'Supplier payment' })).toBeInTheDocument();
+    expect(screen.getAllByText('Supplier payment').length).toBeGreaterThanOrEqual(2);
+    const csv = buildFinanceCsv([supplierEntry]);
+    expect(csv).toContain('"Supplier payment"');
+  });
+
+  it('hides Void button and shows supplier Payments tab hint on SUPPLIER_PAYMENT rows', async () => {
+    const supplierEntry = {
+      ...sampleEntries[0]!,
+      id: 100,
+      type: 'EXPENSE' as const,
+      sourceType: 'SUPPLIER_PAYMENT' as const,
+      sourceId: 43,
+      description: 'Supplier payment: Highland Feeds',
+    };
+    vi.spyOn(financeService, 'listCategories').mockResolvedValue(sampleCategories);
+    vi.spyOn(financeService, 'getSummary').mockResolvedValue(sampleSummary);
+    vi.spyOn(financeService, 'listEntries').mockResolvedValue({
+      items: [supplierEntry],
+      total: 1,
+      page: 1,
+      pageSize: 50,
+    });
+
+    renderFinance();
+
+    expect((await screen.findAllByText("Void it from the supplier's Payments tab.")).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByRole('button', { name: 'Void' })).not.toBeInTheDocument();
+  });
+
+  it('hides Void button on ORDER_PAYMENT rows', async () => {
+    vi.spyOn(financeService, 'listCategories').mockResolvedValue(sampleCategories);
+    vi.spyOn(financeService, 'getSummary').mockResolvedValue(sampleSummary);
+    vi.spyOn(financeService, 'listEntries').mockResolvedValue({
+      items: sampleEntries,
+      total: 1,
+      page: 1,
+      pageSize: 50,
+    });
+
+    renderFinance();
+
+    expect((await screen.findAllByText('Manage from the order.')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByRole('button', { name: 'Void' })).not.toBeInTheDocument();
+  });
 });

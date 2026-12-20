@@ -384,4 +384,78 @@ describe('Phase 5A Finance Backend', () => {
     expect(novBucket.expenseMinor).toBe(250_000);
     expect(decBucket.incomeMinor).toBe(2_500_000_000);
   });
+
+  it('refuses direct void of an ORDER_PAYMENT finance entry with 409 "Void or reject the payment from the order instead."', async () => {
+    const admin = await makeUser({ role: 'ADMIN' });
+    const a = await signInAgent(admin.email);
+    await ensureDefaultFinanceCategories();
+    const salesCat = await prisma.financeCategory.findUniqueOrThrow({ where: { name: 'Product sales' } });
+
+    const entry = await prisma.financeEntry.create({
+      data: {
+        entryDate: new Date(),
+        type: 'INCOME',
+        categoryId: salesCat.id,
+        amountMinor: 50_000,
+        description: 'Order payment entry',
+        sourceType: 'ORDER_PAYMENT',
+        sourceId: 9901,
+        createdById: admin.user.id,
+      },
+    });
+
+    const res = await a.post(`/api/finance/entries/${entry.id}/void`).send({ reason: 'Try direct void' });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe('Void or reject the payment from the order instead.');
+
+    const after = await prisma.financeEntry.findUniqueOrThrow({ where: { id: entry.id } });
+    expect(after.voidedAt).toBeNull();
+  });
+
+  it('still voids an ORDER_PAYMENT finance entry when the payment is rejected through the order payment-reject path', async () => {
+    const admin = await makeUser({ role: 'ADMIN' });
+    const cust = await makeUser({ role: 'CUSTOMER' });
+    const a = await signInAgent(admin.email);
+
+    const ord = await prisma.order.create({
+      data: {
+        orderNumber: 'ZWN-REJ-PATH-1',
+        customerId: cust.user.id,
+        status: 'PENDING_PAYMENT',
+        paymentStatus: 'UNPAID',
+        fulfilmentMethod: 'FARM_COLLECTION',
+        paymentMethod: 'MPESA_MANUAL',
+        subtotalMinor: 45_000,
+        deliveryFeeMinor: 0,
+        totalMinor: 45_000,
+        idempotencyKey: 'ord-rej-path-key-1',
+      },
+    });
+    const pay = await prisma.paymentTransaction.create({
+      data: {
+        orderId: ord.id,
+        amountMinor: 45_000,
+        method: 'MPESA_MANUAL',
+        status: 'PENDING',
+        externalRef: 'REJPATH01A',
+        idempotencyKey: 'rej-path-key-1',
+      },
+    });
+
+    const vRes = await a
+      .post(`/api/orders/${ord.id}/payments/${pay.id}/verify`)
+      .send({ amountReceivedMinor: 45_000 });
+    expect(vRes.status).toBe(200);
+
+    const rejRes = await a
+      .post(`/api/orders/${ord.id}/payments/${pay.id}/reject`)
+      .send({ reason: 'Reversed after verification' });
+    expect(rejRes.status).toBe(200);
+
+    const entry = await prisma.financeEntry.findUniqueOrThrow({
+      where: { sourceType_sourceId: { sourceType: 'ORDER_PAYMENT', sourceId: pay.id } },
+    });
+    expect(entry.voidedAt).not.toBeNull();
+    expect(entry.voidReason).toContain('Reversed after verification');
+  });
 });

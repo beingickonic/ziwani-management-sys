@@ -376,6 +376,12 @@ export async function voidFinanceEntry(
 ): Promise<FinanceEntryRecord> {
   const existing = await prisma.financeEntry.findUnique({ where: { id } });
   if (!existing) throw notFound('Finance entry not found.');
+  if (existing.sourceType === 'SUPPLIER_PAYMENT') {
+    throw conflict('Void the supplier payment instead.');
+  }
+  if (existing.sourceType === 'ORDER_PAYMENT') {
+    throw conflict('Void or reject the payment from the order instead.');
+  }
   if (existing.voidedAt !== null) {
     throw conflict('Finance entry is already voided.');
   }
@@ -607,6 +613,78 @@ export async function voidOrderPaymentFinanceEntryInTx(
     where: { id: existing.id },
     data: {
       voidedAt: new Date(),
+      voidedById: params.actorId,
+      voidReason: params.reason.trim(),
+    },
+  });
+  return existing.id;
+}
+
+/**
+ * Create an EXPENSE FinanceEntry for a SupplierPayment inside an existing transaction.
+ * Guarantees at most one entry per (sourceType, sourceId) even under concurrent calls.
+ * Voided supplier payment entries are never restored (voiding is permanent).
+ */
+export async function recordSupplierPaymentFinanceEntryInTx(
+  tx: Prisma.TransactionClient,
+  params: {
+    supplierPaymentId: number;
+    financeCategoryId: number;
+    amountMinor: number;
+    entryDate: Date;
+    description: string;
+    actorId: number;
+  },
+): Promise<{ action: 'created' | 'existing'; entryId: number }> {
+  const sourceType = assertValidFinanceSourceType('SUPPLIER_PAYMENT');
+  assertPositiveMinor(params.amountMinor);
+
+  const existing = await tx.financeEntry.findUnique({
+    where: { sourceType_sourceId: { sourceType, sourceId: params.supplierPaymentId } },
+  });
+  if (existing) {
+    return { action: 'existing', entryId: existing.id };
+  }
+
+  try {
+    const created = await tx.financeEntry.create({
+      data: {
+        entryDate: params.entryDate,
+        type: 'EXPENSE',
+        categoryId: params.financeCategoryId,
+        amountMinor: params.amountMinor,
+        description: params.description.trim(),
+        sourceType,
+        sourceId: params.supplierPaymentId,
+        createdById: params.actorId,
+      },
+    });
+    return { action: 'created', entryId: created.id };
+  } catch (err) {
+    if (isP2002(err)) {
+      const winner = await tx.financeEntry.findUniqueOrThrow({
+        where: { sourceType_sourceId: { sourceType, sourceId: params.supplierPaymentId } },
+      });
+      return { action: 'existing', entryId: winner.id };
+    }
+    throw err;
+  }
+}
+
+export async function voidSupplierPaymentFinanceEntryInTx(
+  tx: Prisma.TransactionClient,
+  params: { supplierPaymentId: number; actorId: number; reason: string; now?: Date },
+): Promise<number | null> {
+  const sourceType = assertValidFinanceSourceType('SUPPLIER_PAYMENT');
+  const existing = await tx.financeEntry.findUnique({
+    where: { sourceType_sourceId: { sourceType, sourceId: params.supplierPaymentId } },
+  });
+  if (!existing || existing.voidedAt !== null) return null;
+
+  await tx.financeEntry.update({
+    where: { id: existing.id },
+    data: {
+      voidedAt: params.now ?? new Date(),
       voidedById: params.actorId,
       voidReason: params.reason.trim(),
     },

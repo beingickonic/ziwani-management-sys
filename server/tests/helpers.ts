@@ -12,6 +12,9 @@ export const app = createApp();
 export const PASSWORD = 'Correct-horse-9';
 
 export async function resetDb() {
+  await prisma.supplierPayment.deleteMany();
+  await prisma.supplierDelivery.deleteMany();
+  await prisma.supplier.deleteMany();
   await prisma.financeEntry.deleteMany();
   await prisma.financeCategory.deleteMany();
   await prisma.eggCollectionAllocation.deleteMany();
