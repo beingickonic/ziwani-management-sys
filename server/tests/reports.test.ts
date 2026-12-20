@@ -835,7 +835,7 @@ describe('Phase 8 Part A — Server-Only Reporting', () => {
     expect(csv.startsWith('\uFEFF')).toBe(true);
     expect(csv).toContain('"Supplier payments and balances"');
     expect(csv).toContain('"2026-12-01 to 2026-12-10"');
-    expect(csv).toContain('"2026-12-10T12:00:00.000Z"');
+    expect(csv).toContain('"10/12/2026, 15:00 EAT"');
     expect(csv).toContain('"\'=SUM(A1) ""bad"""');
     expect(csv).toContain('"\'+plus"');
     expect(csv).toContain('"\'-minus"');

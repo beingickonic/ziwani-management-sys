@@ -1986,6 +1986,22 @@ function formatCsvValue(
   return String(value);
 }
 
+function formatGeneratedAtNairobi(iso: string): string {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return iso;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Nairobi',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(dt);
+  const get = (t: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === t)?.value ?? '';
+  return `${get('day')}/${get('month')}/${get('year')}, ${get('hour')}:${get('minute')} EAT`;
+}
+
 export function buildReportCsv(report: ReportResponse): string {
   const lines: string[] = [];
 
@@ -1997,7 +2013,10 @@ export function buildReportCsv(report: ReportResponse): string {
     ].join(','),
   );
   lines.push(
-    [escapeReportCsvCell('Generated at'), escapeReportCsvCell(report.generatedAt)].join(','),
+    [
+      escapeReportCsvCell('Generated at'),
+      escapeReportCsvCell(formatGeneratedAtNairobi(report.generatedAt)),
+    ].join(','),
   );
   lines.push('');
 

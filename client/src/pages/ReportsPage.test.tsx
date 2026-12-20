@@ -492,4 +492,14 @@ describe('ReportsPage', () => {
       'ziwani-finance-pnl-2026-11-01-to-2026-11-30.pdf',
     );
   });
+
+  it('deduplicates identical notes and limitations (trimmed, case-insensitive) in PDF footer notes', async () => {
+    const actual = await vi.importActual<typeof import('../lib/reportPdf')>('../lib/reportPdf');
+    expect(
+      actual.deduplicateNotes(
+        ['  Transport fees are excluded.  ', '', 'Note A', 'note a'],
+        ['transport fees are excluded.', '  Limit B  ', '   ', 'NOTE A'],
+      ),
+    ).toEqual(['Transport fees are excluded.', 'Note A', 'Limit B']);
+  });
 });

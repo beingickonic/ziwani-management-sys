@@ -42,6 +42,24 @@ export function buildPdfFilename(slug: ReportSlug, from: string, to: string): st
   return `ziwani-${slug}-${from}-to-${to}.pdf`;
 }
 
+/** Combine notes and limitations, deduplicating identical lines (trimmed, case-insensitive). */
+export function deduplicateNotes(
+  notes: readonly string[],
+  limitations: readonly string[] = [],
+): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of [...notes, ...limitations]) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+  }
+  return result;
+}
+
 function formatGeneratedAtNairobi(iso: string): string {
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) return iso;
@@ -465,10 +483,7 @@ export async function exportReportPdf(options: ExportReportPdfOptions): Promise<
   }
 
   // 5. Notes & data limitations footer block
-  const notesItems = [
-    ...report.notes,
-    ...(report.definitions?.limitations ?? []),
-  ];
+  const notesItems = deduplicateNotes(report.notes, report.definitions?.limitations ?? []);
   if (notesItems.length > 0) {
     if (y + 12 > maxBodyY) {
       doc.addPage();
