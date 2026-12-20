@@ -27,6 +27,7 @@ import {
   POULTRY_TYPES,
   PRODUCT_BASE_UNIT_TYPES,
   PRODUCT_CATEGORIES,
+  REPORT_SLUGS,
   ROLES,
   SUPPLIER_CATEGORIES,
   SUPPLIER_PAYMENT_METHODS,
@@ -2061,3 +2062,17 @@ export const supplierStatementQuerySchema = z
     path: ['from'],
   });
 export type SupplierStatementQuery = z.infer<typeof supplierStatementQuerySchema>;
+
+// ─── Phase 8: Reporting ──────────────────────────────────────────────────────
+
+export const reportSlugSchema = z.enum(REPORT_SLUGS);
+
+export const reportQuerySchema = z.object({
+  from: isoDateStringSchema.optional(),
+  to: isoDateStringSchema.optional(),
+  flockId: z.coerce.number().int().positive().optional(),
+  compare: z
+    .union([z.boolean(), z.enum(['true', 'false']).transform((v) => v === 'true')])
+    .default(false),
+});
+export type ReportQuery = z.infer<typeof reportQuerySchema>;

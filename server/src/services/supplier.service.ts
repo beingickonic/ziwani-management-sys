@@ -96,7 +96,7 @@ interface TotalsEntry {
   ratingCount: number;
 }
 
-async function getSupplierTotalsMap(supplierIds: number[]): Promise<Map<number, TotalsEntry>> {
+export async function getSupplierTotalsMap(supplierIds: number[]): Promise<Map<number, TotalsEntry>> {
   const map = new Map<number, TotalsEntry>();
   if (supplierIds.length === 0) return map;
 
@@ -115,18 +115,18 @@ async function getSupplierTotalsMap(supplierIds: number[]): Promise<Map<number, 
   const [deliverySums, paymentSums, ratingAggs] = await Promise.all([
     prisma.$queryRaw<Array<{ supplierId: number | bigint; totalStr: string }>>(
       Prisma.sql`
-        SELECT supplierId, CAST(COALESCE(SUM(amountMinor), 0) AS TEXT) AS totalStr
-        FROM SupplierDelivery
-        WHERE voidedAt IS NULL AND supplierId IN (${idList})
-        GROUP BY supplierId
+        SELECT "supplierId", CAST(COALESCE(SUM("amountMinor"), 0) AS TEXT) AS "totalStr"
+        FROM "SupplierDelivery"
+        WHERE "voidedAt" IS NULL AND "supplierId" IN (${idList})
+        GROUP BY "supplierId"
       `,
     ),
     prisma.$queryRaw<Array<{ supplierId: number | bigint; totalStr: string }>>(
       Prisma.sql`
-        SELECT supplierId, CAST(COALESCE(SUM(amountMinor), 0) AS TEXT) AS totalStr
-        FROM SupplierPayment
-        WHERE voidedAt IS NULL AND supplierId IN (${idList})
-        GROUP BY supplierId
+        SELECT "supplierId", CAST(COALESCE(SUM("amountMinor"), 0) AS TEXT) AS "totalStr"
+        FROM "SupplierPayment"
+        WHERE "voidedAt" IS NULL AND "supplierId" IN (${idList})
+        GROUP BY "supplierId"
       `,
     ),
     prisma.supplierDelivery.groupBy({
@@ -163,7 +163,7 @@ async function getSupplierTotalsMap(supplierIds: number[]): Promise<Map<number, 
   return map;
 }
 
-async function getSupplierBalanceInTx(
+export async function getSupplierBalanceInTx(
   db: DbOrTx,
   supplierId: number,
   beforeDate?: Date,
@@ -176,31 +176,31 @@ async function getSupplierBalanceInTx(
     beforeDate
       ? db.$queryRaw<Array<{ totalStr: string }>>(
           Prisma.sql`
-            SELECT CAST(COALESCE(SUM(amountMinor), 0) AS TEXT) AS totalStr
-            FROM SupplierDelivery
-            WHERE supplierId = ${supplierId} AND voidedAt IS NULL AND deliveryDate < ${beforeDate}
+            SELECT CAST(COALESCE(SUM("amountMinor"), 0) AS TEXT) AS "totalStr"
+            FROM "SupplierDelivery"
+            WHERE "supplierId" = ${supplierId} AND "voidedAt" IS NULL AND "deliveryDate" < ${beforeDate}
           `,
         )
       : db.$queryRaw<Array<{ totalStr: string }>>(
           Prisma.sql`
-            SELECT CAST(COALESCE(SUM(amountMinor), 0) AS TEXT) AS totalStr
-            FROM SupplierDelivery
-            WHERE supplierId = ${supplierId} AND voidedAt IS NULL
+            SELECT CAST(COALESCE(SUM("amountMinor"), 0) AS TEXT) AS "totalStr"
+            FROM "SupplierDelivery"
+            WHERE "supplierId" = ${supplierId} AND "voidedAt" IS NULL
           `,
         ),
     beforeDate
       ? db.$queryRaw<Array<{ totalStr: string }>>(
           Prisma.sql`
-            SELECT CAST(COALESCE(SUM(amountMinor), 0) AS TEXT) AS totalStr
-            FROM SupplierPayment
-            WHERE supplierId = ${supplierId} AND voidedAt IS NULL AND paymentDate < ${beforeDate}
+            SELECT CAST(COALESCE(SUM("amountMinor"), 0) AS TEXT) AS "totalStr"
+            FROM "SupplierPayment"
+            WHERE "supplierId" = ${supplierId} AND "voidedAt" IS NULL AND "paymentDate" < ${beforeDate}
           `,
         )
       : db.$queryRaw<Array<{ totalStr: string }>>(
           Prisma.sql`
-            SELECT CAST(COALESCE(SUM(amountMinor), 0) AS TEXT) AS totalStr
-            FROM SupplierPayment
-            WHERE supplierId = ${supplierId} AND voidedAt IS NULL
+            SELECT CAST(COALESCE(SUM("amountMinor"), 0) AS TEXT) AS "totalStr"
+            FROM "SupplierPayment"
+            WHERE "supplierId" = ${supplierId} AND "voidedAt" IS NULL
           `,
         ),
   ]);

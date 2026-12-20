@@ -1439,3 +1439,59 @@ export interface SupplierStatementResponse {
   totalPaymentsMinor: number;
   rows: SupplierStatementRow[];
 }
+
+// ─── Phase 8: Reporting ──────────────────────────────────────────────────────
+
+export type ReportMetricFormat =
+  | 'integer'
+  | 'decimal'
+  | 'percent'
+  | 'currency_minor'
+  | 'kg'
+  | 'grams'
+  | 'trays';
+
+export type ReportMetricPolarity = 'higher_is_better' | 'lower_is_better' | 'neutral';
+
+export interface ReportSummaryMetric {
+  key: string;
+  label: string;
+  format: ReportMetricFormat;
+  value: number | null;
+  previousValue: number | null;
+  change: number | null;
+  changePct: number | null;
+  polarity: ReportMetricPolarity;
+}
+
+export interface ReportSeriesConfig {
+  granularity: 'daily' | 'monthly';
+  unit: string;
+  series: Array<{ key: string; label: string; color: string }>;
+  points: Array<{ bucket: string; label: string; values: Record<string, number> }>;
+}
+
+export interface ReportColumnDef {
+  key: string;
+  label: string;
+  format: 'text' | 'date' | ReportMetricFormat;
+}
+
+export interface ReportResponse<
+  TRow = Record<string, string | number | boolean | null>,
+> {
+  slug: import('./constants').ReportSlug;
+  title: string;
+  range: { from: string; to: string; days: number; clampedToToday: boolean };
+  comparisonRange: { from: string; to: string; days: number } | null;
+  granularity: 'daily' | 'monthly';
+  generatedAt: string;
+  queryCount: number;
+  summary: ReportSummaryMetric[];
+  series: ReportSeriesConfig;
+  columns: ReportColumnDef[];
+  rows: TRow[];
+  totals: Record<string, string | number | null>;
+  notes: string[];
+  definitions: import('./reportDefinitions').ReportDefinitionMeta;
+}

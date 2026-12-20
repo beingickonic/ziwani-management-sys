@@ -5,5 +5,6 @@ export * from './healthUnits';
 export * from './money';
 export * from './orderingUnits';
 export * from './productUnits';
+export * from './reportDefinitions';
 export * from './validators';
 export * from './types';

@@ -14,6 +14,7 @@ import { deliveriesRouter, driverRouter } from './deliveries.routes';
 import { deliveryZonesRouter, ordersRouter } from './orders.routes';
 import { poultryHealthRouter } from './poultryHealth.routes';
 import { catalogueRouter, productsRouter } from './products.routes';
+import { reportsRouter } from './reports.routes';
 import { suppliersRouter } from './suppliers.routes';
 import { usersRouter } from './users.routes';
 
@@ -30,6 +31,7 @@ apiRouter.use('/eggs', eggsRouter);
 apiRouter.use('/feed', feedRouter);
 apiRouter.use('/finance', financeRouter);
 apiRouter.use('/suppliers', suppliersRouter);
+apiRouter.use('/reports', reportsRouter);
 apiRouter.use('/poultry-health', poultryHealthRouter);
 apiRouter.use('/products', productsRouter);
 apiRouter.use('/catalogue', catalogueRouter);

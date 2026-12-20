@@ -410,51 +410,43 @@ export async function voidFinanceEntry(
   return toEntryRecord(updated, cancelledFlags);
 }
 
-export async function getFinanceSummary(query: FinanceSummaryQuery): Promise<FinanceSummaryResponse> {
-  await ensureDefaultFinanceCategories();
-  const todayNairobi = toNairobiDateString(new Date());
-  const defaultYear = Number(todayNairobi.slice(0, 4));
-  const year = query.year ?? defaultYear;
-  const from = query.from ?? `${todayNairobi.slice(0, 7)}-01`;
-  const to = query.to ?? todayNairobi;
+export interface FinanceRangeTotals {
+  rows: Array<{
+    entryDate: Date;
+    type: string;
+    categoryId: number;
+    amountMinor: number;
+    category: { name: string };
+  }>;
+  totalIncomeMinor: number;
+  totalExpenseMinor: number;
+  netProfitMinor: number;
+  byCategory: FinanceCategorySummaryItem[];
+}
 
-  const [rangeRows, yearRows] = await Promise.all([
-    prisma.financeEntry.findMany({
-      where: {
-        voidedAt: null,
-        entryDate: {
-          gte: nairobiDayStart(from),
-          lte: nairobiDayEnd(to),
-        },
+export async function getFinanceRangeTotals(from: string, to: string): Promise<FinanceRangeTotals> {
+  const rows = await prisma.financeEntry.findMany({
+    where: {
+      voidedAt: null,
+      entryDate: {
+        gte: nairobiDayStart(from),
+        lte: nairobiDayEnd(to),
       },
-      select: {
-        type: true,
-        categoryId: true,
-        amountMinor: true,
-        category: { select: { name: true } },
-      },
-    }),
-    prisma.financeEntry.findMany({
-      where: {
-        voidedAt: null,
-        entryDate: {
-          gte: nairobiDayStart(`${year}-01-01`),
-          lte: nairobiDayEnd(`${year}-12-31`),
-        },
-      },
-      select: {
-        type: true,
-        entryDate: true,
-        amountMinor: true,
-      },
-    }),
-  ]);
+    },
+    select: {
+      entryDate: true,
+      type: true,
+      categoryId: true,
+      amountMinor: true,
+      category: { select: { name: true } },
+    },
+  });
 
   let totalIncomeMinor = 0;
   let totalExpenseMinor = 0;
   const catMap = new Map<number, FinanceCategorySummaryItem>();
 
-  for (const r of rangeRows) {
+  for (const r of rows) {
     const amt = Number(r.amountMinor);
     if (r.type === 'INCOME') totalIncomeMinor += amt;
     else totalExpenseMinor += amt;
@@ -478,6 +470,43 @@ export async function getFinanceSummary(query: FinanceSummaryQuery): Promise<Fin
     if (a.type !== b.type) return a.type.localeCompare(b.type);
     return b.totalMinor - a.totalMinor;
   });
+
+  return {
+    rows,
+    totalIncomeMinor,
+    totalExpenseMinor,
+    netProfitMinor: totalIncomeMinor - totalExpenseMinor,
+    byCategory,
+  };
+}
+
+export async function getFinanceSummary(query: FinanceSummaryQuery): Promise<FinanceSummaryResponse> {
+  await ensureDefaultFinanceCategories();
+  const todayNairobi = toNairobiDateString(new Date());
+  const defaultYear = Number(todayNairobi.slice(0, 4));
+  const year = query.year ?? defaultYear;
+  const from = query.from ?? `${todayNairobi.slice(0, 7)}-01`;
+  const to = query.to ?? todayNairobi;
+
+  const [rangeTotals, yearRows] = await Promise.all([
+    getFinanceRangeTotals(from, to),
+    prisma.financeEntry.findMany({
+      where: {
+        voidedAt: null,
+        entryDate: {
+          gte: nairobiDayStart(`${year}-01-01`),
+          lte: nairobiDayEnd(`${year}-12-31`),
+        },
+      },
+      select: {
+        type: true,
+        entryDate: true,
+        amountMinor: true,
+      },
+    }),
+  ]);
+
+  const { totalIncomeMinor, totalExpenseMinor, netProfitMinor, byCategory } = rangeTotals;
 
   const months = Array.from({ length: 12 }, (_, idx) => {
     const m = String(idx + 1).padStart(2, '0');
@@ -507,7 +536,7 @@ export async function getFinanceSummary(query: FinanceSummaryQuery): Promise<Fin
     year,
     totalIncomeMinor,
     totalExpenseMinor,
-    netProfitMinor: totalIncomeMinor - totalExpenseMinor,
+    netProfitMinor,
     byCategory,
     monthlyByYear: months,
   };

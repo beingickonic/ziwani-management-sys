@@ -277,3 +277,20 @@ export const SUPPLIER_DEFAULT_FINANCE_CATEGORY: Record<SupplierCategory, string>
   CHICKS: 'Other expenses',
   OTHER: 'Other expenses',
 };
+
+// ─── Phase 8: Reporting ──────────────────────────────────────────────────────
+
+export const REPORT_SLUGS = [
+  'egg-production',
+  'mortality',
+  'flock-performance',
+  'sales',
+  'finance-pnl',
+  'suppliers',
+  'feed-use',
+] as const;
+export type ReportSlug = (typeof REPORT_SLUGS)[number];
+
+export const REPORT_MAX_RANGE_DAYS = 366;
+export const REPORT_DAILY_GRANULARITY_MAX_DAYS = 62;
+export const REPORT_CSV_MAX_ROWS = 5000;
