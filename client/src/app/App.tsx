@@ -32,6 +32,7 @@ import { PlaceholderPage } from '../pages/PlaceholderPage';
 import { ProductDetailPage } from '../pages/ProductDetailPage';
 import { ProductsPage } from '../pages/ProductsPage';
 import { RegisterPage } from '../pages/RegisterPage';
+import { ReportsPage } from '../pages/ReportsPage';
 import { SupplierDetailPage } from '../pages/SupplierDetailPage';
 import { SuppliersPage } from '../pages/SuppliersPage';
 import { TodayPage } from '../pages/TodayPage';
@@ -66,7 +67,7 @@ export function App() {
             <Route path="/suppliers" element={<SuppliersPage />} />
             <Route path="/suppliers/:id" element={<SupplierDetailPage />} />
             <Route path="/customers" element={<PlaceholderPage title="Customers" />} />
-            <Route path="/reports" element={<PlaceholderPage title="Reports" />} />
+            <Route path="/reports" element={<ReportsPage />} />
           </Route>
           <Route element={<RequireRole roles={['ADMIN', 'MANAGER', 'DISPATCHER']} />}>
             <Route path="/orders" element={<OrdersPage />} />
