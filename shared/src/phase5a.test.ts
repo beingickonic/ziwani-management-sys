@@ -32,4 +32,38 @@ describe('Phase 5A Finance shared helpers & validation', () => {
       }).success,
     ).toBe(false);
   });
+
+  it('caps amountMinor at PostgreSQL INT4 max (2,147,483,647) in createFinanceEntrySchema', () => {
+    expect(
+      createFinanceEntrySchema.safeParse({
+        entryDate: '2026-12-15',
+        type: 'INCOME',
+        categoryId: 1,
+        amountMinor: 150_000,
+        description: 'Typical sale',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      createFinanceEntrySchema.safeParse({
+        entryDate: '2026-12-15',
+        type: 'INCOME',
+        categoryId: 1,
+        amountMinor: 2_147_483_647,
+        description: 'Max INT4 value',
+      }).success,
+    ).toBe(true);
+
+    const overMax = createFinanceEntrySchema.safeParse({
+      entryDate: '2026-12-15',
+      type: 'INCOME',
+      categoryId: 1,
+      amountMinor: 2_147_483_648,
+      description: 'Above INT4 max',
+    });
+    expect(overMax.success).toBe(false);
+    if (!overMax.success) {
+      expect(overMax.error.issues[0]?.message).toBe('Amount exceeds maximum limit');
+    }
+  });
 });

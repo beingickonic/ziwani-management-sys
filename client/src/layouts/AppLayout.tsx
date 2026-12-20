@@ -1,10 +1,24 @@
+import { Suspense } from 'react';
 import { Outlet, useNavigate } from 'react-router-dom';
+import { Panel } from '../components';
 import { useAuth } from '../features/auth/AuthContext';
 import { DashboardActionsProvider } from '../features/dashboard/DashboardActions';
 import { BottomBar } from './BottomBar';
 import { ModuleSearch } from './ModuleSearch';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
+
+export function RouteFallback() {
+  return (
+    <Panel>
+      <div role="status" aria-live="polite" className="flex flex-col gap-md">
+        <p className="text-body-md text-ink-muted">Loading page…</p>
+        <div className="h-24 animate-pulse rounded-control bg-surface-subtle" />
+        <div className="h-40 animate-pulse rounded-control bg-surface-subtle" />
+      </div>
+    </Panel>
+  );
+}
 
 export function AppLayout() {
   const { user, signOut } = useAuth();
@@ -31,7 +45,9 @@ export function AppLayout() {
             <div className="mb-lg md:hidden">
               <ModuleSearch role={user.role} />
             </div>
-            <Outlet />
+            <Suspense fallback={<RouteFallback />}>
+              <Outlet />
+            </Suspense>
           </main>
         </div>
         <BottomBar role={user.role} fullName={user.fullName} onSignOut={handleSignOut} />

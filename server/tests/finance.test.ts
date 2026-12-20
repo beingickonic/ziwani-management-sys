@@ -458,4 +458,31 @@ describe('Phase 5A Finance Backend', () => {
     expect(entry.voidedAt).not.toBeNull();
     expect(entry.voidReason).toContain('Reversed after verification');
   });
+
+  it('enforces PostgreSQL INT4 max (2,147,483,647) on POST /api/finance/entries', async () => {
+    await ensureDefaultFinanceCategories();
+    const admin = await makeUser({ role: 'ADMIN' });
+    const a = await signInAgent(admin.email);
+    const salesCat = await prisma.financeCategory.findUniqueOrThrow({ where: { name: 'Product sales' } });
+
+    const okRes = await a.post('/api/finance/entries').send({
+      entryDate: '2026-12-15',
+      type: 'INCOME',
+      categoryId: salesCat.id,
+      amountMinor: 2_147_483_647,
+      description: 'Exact INT4 max',
+    });
+    expect(okRes.status).toBe(201);
+    expect(okRes.body.entry.amountMinor).toBe(2_147_483_647);
+
+    const overRes = await a.post('/api/finance/entries').send({
+      entryDate: '2026-12-15',
+      type: 'INCOME',
+      categoryId: salesCat.id,
+      amountMinor: 2_147_483_648,
+      description: 'Over INT4 max',
+    });
+    expect(overRes.status).toBe(400);
+    expect(overRes.body.error).toContain('Amount exceeds maximum limit');
+  });
 });

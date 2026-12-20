@@ -91,19 +91,44 @@ function toMovementItem(m: MovementWithRelations): FeedStockMovementItem {
   };
 }
 
-async function runWithLockRetry<T>(fn: () => Promise<T>): Promise<T> {
+export function isRetryableFeedLockError(err: unknown): boolean {
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2034') {
+    return true;
+  }
+  if (typeof err === 'object' && err !== null) {
+    const e = err as { code?: unknown; meta?: { code?: unknown }; cause?: { code?: unknown } };
+    for (const code of [e.code, e.meta?.code, e.cause?.code]) {
+      if (code === 'P2034' || code === '40P01' || code === '40001') {
+        return true;
+      }
+    }
+  }
+  const msg = err instanceof Error ? err.message : '';
+  return (
+    msg.includes('SQLITE_BUSY') ||
+    msg.includes('database is locked') ||
+    msg.includes('write conflict') ||
+    msg.includes('40P01') ||
+    msg.includes('40001') ||
+    msg.toLowerCase().includes('deadlock detected') ||
+    msg.toLowerCase().includes('could not serialize access')
+  );
+}
+
+export async function runWithLockRetry<T>(
+  fn: () => Promise<T>,
+  options: { baseDelayMs?: number } = {},
+): Promise<T> {
   const maxAttempts = 4;
+  const baseDelayMs = options.baseDelayMs ?? 20;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
       return await fn();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      const isTransient =
-        (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2034') ||
-        msg.includes('SQLITE_BUSY') ||
-        msg.includes('database is locked');
-      if (!isTransient || attempt === maxAttempts) throw err;
-      await new Promise((r) => setTimeout(r, 20 * attempt));
+      if (!isRetryableFeedLockError(err) || attempt === maxAttempts) throw err;
+      if (baseDelayMs > 0) {
+        await new Promise((r) => setTimeout(r, baseDelayMs * attempt));
+      }
     }
   }
   throw new Error('Transaction retry exhausted');

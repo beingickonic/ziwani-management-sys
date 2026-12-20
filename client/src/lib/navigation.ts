@@ -13,7 +13,6 @@ import {
   Truck,
   User,
   Users,
-  UsersRound,
   Wallet,
   Wheat,
   ShoppingCart,
@@ -61,7 +60,6 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Sales',
     items: [
       { label: 'Products', to: '/products', icon: Package, roles: OFFICE },
-      { label: 'Customers', to: '/customers', icon: UsersRound, roles: OFFICE },
       { label: 'Orders', to: '/orders', icon: ShoppingCart, roles: [...OFFICE, 'DISPATCHER'] },
       { label: 'Deliveries', to: '/deliveries', icon: Truck, roles: [...OFFICE, 'DISPATCHER'] },
       { label: 'Delivery zones', to: '/delivery-zones', icon: MapPin, roles: [...OFFICE, 'DISPATCHER'] },

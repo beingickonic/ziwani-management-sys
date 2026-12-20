@@ -49,22 +49,47 @@ export function isP2002(err: unknown): boolean {
   return typeof err === 'object' && err !== null && 'code' in err && (err as { code?: string }).code === 'P2002';
 }
 
-function isRetryableLockError(err: unknown): boolean {
-  if (typeof err === 'object' && err !== null && 'code' in err && (err as { code?: string }).code === 'P2034') {
+function extractErrorCodes(err: unknown): string[] {
+  if (typeof err !== 'object' || err === null) return [];
+  const codes: string[] = [];
+  const e = err as { code?: unknown; meta?: { code?: unknown }; cause?: { code?: unknown } };
+  if (typeof e.code === 'string') codes.push(e.code);
+  if (typeof e.meta?.code === 'string') codes.push(e.meta.code);
+  if (typeof e.cause?.code === 'string') codes.push(e.cause.code);
+  return codes;
+}
+
+export function isRetryableLockError(err: unknown): boolean {
+  const codes = extractErrorCodes(err);
+  if (codes.some((code) => code === 'P2034' || code === '40P01' || code === '40001')) {
     return true;
   }
   const msg = err instanceof Error ? err.message : '';
-  return msg.includes('SQLITE_BUSY') || msg.includes('database is locked') || msg.includes('write conflict');
+  return (
+    msg.includes('SQLITE_BUSY') ||
+    msg.includes('database is locked') ||
+    msg.includes('write conflict') ||
+    msg.includes('40P01') ||
+    msg.includes('40001') ||
+    msg.toLowerCase().includes('deadlock detected') ||
+    msg.toLowerCase().includes('could not serialize access')
+  );
 }
 
-export async function runWithLockRetry<T>(fn: () => Promise<T>): Promise<T> {
+export async function runWithLockRetry<T>(
+  fn: () => Promise<T>,
+  options: { baseDelayMs?: number } = {},
+): Promise<T> {
   const maxAttempts = 5;
+  const baseDelayMs = options.baseDelayMs ?? 20;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
       return await fn();
     } catch (err) {
       if (attempt < maxAttempts && isRetryableLockError(err)) {
-        await new Promise((r) => setTimeout(r, 20 * attempt));
+        if (baseDelayMs > 0) {
+          await new Promise((r) => setTimeout(r, baseDelayMs * attempt));
+        }
         continue;
       }
       throw err;

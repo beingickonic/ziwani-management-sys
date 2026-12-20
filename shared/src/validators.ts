@@ -1694,7 +1694,7 @@ const financeAmountMinorSchema = z.coerce
   .number({ required_error: 'Enter an amount' })
   .int('Amount must be integer minor units')
   .min(1, 'Amount must be greater than 0')
-  .max(10_000_000_000, 'Amount exceeds maximum limit');
+  .max(2_147_483_647, 'Amount exceeds maximum limit');
 
 export const createFinanceEntrySchema = z
   .object({
