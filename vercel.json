@@ -3,7 +3,7 @@
   "buildCommand": "npm run db:generate -w server && npm run build",
   "outputDirectory": "client/dist",
   "functions": {
-    "api/index.ts": {
+    "api/index.cjs": {
       "includeFiles": "{server/dist/**,shared/dist/**,node_modules/.prisma/client/**}"
     }
   },

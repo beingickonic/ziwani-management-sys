@@ -1,6 +1,7 @@
+import { createRequire } from 'node:module';
+import type { Express } from 'express';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
-import apiApp from '../../api/index';
 import { createApp } from '../src/app';
 import { HttpError } from '../src/lib/httpError';
 import { prisma } from '../src/lib/prisma';
@@ -14,8 +15,11 @@ import {
   runWithLockRetry as runMedLockRetry,
 } from '../src/services/medication.service';
 
+const require = createRequire(import.meta.url);
+const apiApp = require('../../api/index.cjs') as Express;
+
 describe('Phase 7A-1 — Serverless entry and retry predicates', () => {
-  it('serves /api/health without DB, /api/health/db with SELECT 1 (200/503), and returns JSON 404 for unknown /api routes via api/index.ts', async () => {
+  it('serves /api/health without DB, /api/health/db with SELECT 1 (200/503), and returns JSON 404 for unknown /api routes via api/index.cjs', async () => {
     const querySpy = vi.spyOn(prisma, '$queryRaw');
     const health = await request(apiApp).get('/api/health');
     expect(health.status).toBe(200);
