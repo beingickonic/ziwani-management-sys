@@ -17,3 +17,6 @@ scratch/
 /*.jpg
 /*.jpeg
 /*.png
+.agents/
+skills-lock.json
+.neon

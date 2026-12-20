@@ -27,8 +27,8 @@ export async function audit(event: AuditEvent): Promise<void> {
 
 export async function listAuditLogs(query: AuditLogQuery): Promise<PaginatedResult<AuditLogEntry>> {
   const where: Prisma.AuditLogWhereInput = {};
-  if (query.action) where.action = { contains: query.action };
-  if (query.entity) where.entity = { contains: query.entity };
+  if (query.action) where.action = { contains: query.action, mode: 'insensitive' };
+  if (query.entity) where.entity = { contains: query.entity, mode: 'insensitive' };
   if (query.userId) where.userId = query.userId;
   if (query.from || query.to) {
     where.createdAt = {};

@@ -127,8 +127,8 @@ export async function listFlocks(query: FlockListQuery): Promise<PaginatedResult
   if (query.houseId) where.houseId = query.houseId;
   if (query.search) {
     where.OR = [
-      { reference: { contains: query.search } },
-      { name: { contains: query.search } },
+      { reference: { contains: query.search, mode: 'insensitive' } },
+      { name: { contains: query.search, mode: 'insensitive' } },
     ];
   }
 

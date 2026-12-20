@@ -246,10 +246,10 @@ export async function listEggCollections(
   }
   if (query.search) {
     where.OR = [
-      { flock: { reference: { contains: query.search } } },
-      { flock: { name: { contains: query.search } } },
-      { house: { code: { contains: query.search } } },
-      { house: { name: { contains: query.search } } },
+      { flock: { reference: { contains: query.search, mode: 'insensitive' } } },
+      { flock: { name: { contains: query.search, mode: 'insensitive' } } },
+      { house: { code: { contains: query.search, mode: 'insensitive' } } },
+      { house: { name: { contains: query.search, mode: 'insensitive' } } },
     ];
   }
 

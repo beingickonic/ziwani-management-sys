@@ -67,24 +67,38 @@ async function safeAudit(entry: Parameters<typeof audit>[0]): Promise<void> {
 export async function ensureDefaultFinanceCategoriesInTx(
   tx: Prisma.TransactionClient,
 ): Promise<Map<string, { id: number; name: string; type: FinanceEntryType }>> {
+  const names = DEFAULT_FINANCE_CATEGORIES.map((c) => c.name);
+  let rows = await tx.financeCategory.findMany({
+    where: { name: { in: names } },
+  });
+
+  if (rows.length < DEFAULT_FINANCE_CATEGORIES.length) {
+    const existingNames = new Set(rows.map((r) => r.name));
+    const missing = DEFAULT_FINANCE_CATEGORIES.filter((c) => !existingNames.has(c.name)).map(
+      (c) => ({ name: c.name, type: c.type, isActive: true }),
+    );
+    if (missing.length > 0) {
+      await tx.financeCategory.createMany({ data: missing, skipDuplicates: true });
+      rows = await tx.financeCategory.findMany({ where: { name: { in: names } } });
+    }
+  }
+
   const map = new Map<string, { id: number; name: string; type: FinanceEntryType }>();
-  for (const cat of DEFAULT_FINANCE_CATEGORIES) {
-    const row = await tx.financeCategory.upsert({
-      where: { name: cat.name },
-      create: { name: cat.name, type: cat.type, isActive: true },
-      update: {},
-    });
-    map.set(cat.name, { id: row.id, name: row.name, type: row.type as FinanceEntryType });
+  for (const row of rows) {
+    map.set(row.name, { id: row.id, name: row.name, type: row.type as FinanceEntryType });
   }
   return map;
 }
 
 export async function ensureDefaultFinanceCategories(): Promise<void> {
-  await runWithLockRetry(() =>
-    prisma.$transaction(async (tx) => {
-      await ensureDefaultFinanceCategoriesInTx(tx);
-    }),
-  );
+  await prisma.financeCategory.createMany({
+    data: DEFAULT_FINANCE_CATEGORIES.map((cat) => ({
+      name: cat.name,
+      type: cat.type,
+      isActive: true,
+    })),
+    skipDuplicates: true,
+  });
 }
 
 export async function listFinanceCategories(): Promise<FinanceCategoryRecord[]> {

@@ -25,6 +25,7 @@ import {
 import type { Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { badRequest, conflict, forbidden, notFound } from '../lib/httpError';
+import { lockRowById, lockRowsById } from '../lib/pgLocks';
 import { prisma } from '../lib/prisma';
 import { audit } from './audit.service';
 import { recordOrderPaymentFinanceEntryInTx, voidOrderPaymentFinanceEntryInTx } from './finance.service';
@@ -374,6 +375,12 @@ export async function releaseOrderReservationsInTx(
     orderBy: [{ productId: 'asc' }],
   });
 
+  await lockRowsById(
+    tx,
+    'Product',
+    active.map((r) => r.productId),
+  );
+
   let releasedUnitsTotal = 0;
   for (const res of active) {
     const upd = await tx.stockReservation.updateMany({
@@ -406,6 +413,12 @@ export async function expireOverdueReservationsInTx(
     select: { id: true },
     orderBy: [{ id: 'asc' }],
   });
+
+  await lockRowsById(
+    tx,
+    'Order',
+    overdueOrders.map((o) => o.id),
+  );
 
   let expiredOrders = 0;
   let releasedUnits = 0;
@@ -514,18 +527,22 @@ export async function checkoutCustomerOrder(
   try {
     outcome = await runWithLockRetry(() =>
       prisma.$transaction(async (tx) => {
-        const dup = await tx.order.findUnique({
-          where: { idempotencyKey: input.idempotencyKey },
-          include: ORDER_DETAIL_INCLUDE,
-        });
-        if (dup) {
-          const dupCart = await tx.cart.findUnique({
+        const checkConcurrentDup = async () => {
+          const existing = await tx.order.findUnique({
+            where: { idempotencyKey: input.idempotencyKey },
+            include: ORDER_DETAIL_INCLUDE,
+          });
+          if (!existing) return null;
+          const curCart = await tx.cart.findUnique({
             where: { userId: customerId },
             include: { items: { select: { productId: true, quantityUnits: true } } },
           });
-          assertOrderIdempotencyMatches(dup, customerId, input, dupCart?.items ?? []);
-          return { order: dup, deduplicated: true };
-        }
+          assertOrderIdempotencyMatches(existing, customerId, input, curCart?.items ?? []);
+          return { order: existing, deduplicated: true };
+        };
+
+        const dup = await checkConcurrentDup();
+        if (dup) return dup;
 
         const customer = await tx.user.findUnique({
           where: { id: customerId },
@@ -539,7 +556,7 @@ export async function checkoutCustomerOrder(
           throw forbidden('Cash on delivery is only available for approved customer accounts.');
         }
 
-        // Release any expired holds before checking unreserved sellable stock
+        // Release any expired holds FIRST (locks Order -> Product in global order)
         await expireOverdueReservationsInTx(tx, now);
 
         const cart = await tx.cart.findUnique({
@@ -547,8 +564,20 @@ export async function checkoutCustomerOrder(
           include: { items: { orderBy: [{ productId: 'asc' }] } },
         });
         if (!cart || cart.items.length === 0) {
+          const dupAfterCart = await checkConcurrentDup();
+          if (dupAfterCart) return dupAfterCart;
           throw badRequest('Your cart is empty.');
         }
+
+        // Lock all involved Product rows in deterministic id ASC order before checking availability
+        await lockRowsById(
+          tx,
+          'Product',
+          cart.items.map((item) => item.productId),
+        );
+
+        const dupAfterLock = await checkConcurrentDup();
+        if (dupAfterLock) return dupAfterLock;
 
         let deliveryFeeMinor = 0;
         let deliveryZoneId: number | null = null;
@@ -729,7 +758,7 @@ export async function listCustomerOrders(
     ...(query.status ? { status: query.status } : {}),
     ...(query.paymentStatus ? { paymentStatus: query.paymentStatus } : {}),
     ...(query.fulfilmentMethod ? { fulfilmentMethod: query.fulfilmentMethod } : {}),
-    ...(query.search ? { orderNumber: { contains: query.search } } : {}),
+    ...(query.search ? { orderNumber: { contains: query.search, mode: 'insensitive' } } : {}),
   };
 
   const [total, rows] = await Promise.all([
@@ -769,8 +798,8 @@ export async function listInternalOrders(
     ...(query.search
       ? {
           OR: [
-            { orderNumber: { contains: query.search } },
-            { customer: { fullName: { contains: query.search } } },
+            { orderNumber: { contains: query.search, mode: 'insensitive' } },
+            { customer: { fullName: { contains: query.search, mode: 'insensitive' } } },
           ],
         }
       : {}),
@@ -844,6 +873,7 @@ export async function cancelCustomerOrder(
 
   const updated = await runWithLockRetry(() =>
     prisma.$transaction(async (tx) => {
+      await lockRowById(tx, 'Order', orderId);
       const order = await tx.order.findFirst({ where: { id: orderId, customerId } });
       if (!order) throw notFound('Order not found.');
       if (order.status !== 'PENDING_PAYMENT' || order.paymentStatus !== 'UNPAID') {
@@ -885,9 +915,11 @@ export async function cancelCustomerOrder(
         },
       });
 
-      return tx.order.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_DETAIL_INCLUDE });
+      return { id: order.id, orderNumber: order.orderNumber };
     }),
   );
+
+  const full = await prisma.order.findUniqueOrThrow({ where: { id: updated.id }, include: ORDER_DETAIL_INCLUDE });
 
   await safeAudit({
     userId: customerId,
@@ -898,7 +930,7 @@ export async function cancelCustomerOrder(
     ipAddress: ip,
   });
 
-  return toOrderDetail(updated);
+  return toOrderDetail(full);
 }
 
 export async function reportCustomerMpesaPayment(
@@ -947,6 +979,7 @@ export async function reportCustomerMpesaPayment(
   try {
     const result = await runWithLockRetry(() =>
       prisma.$transaction(async (tx) => {
+        await lockRowById(tx, 'Order', orderId);
         const order = await tx.order.findFirst({ where: { id: orderId, customerId } });
         if (!order) {
           throw notFound('Order not found.');
@@ -1078,6 +1111,12 @@ async function fulfillOrderReservationsInTx(
     orderBy: [{ productId: 'asc' }],
   });
 
+  await lockRowsById(
+    tx,
+    'Product',
+    active.map((r) => r.productId),
+  );
+
   for (const res of active) {
     const updRes = await tx.stockReservation.updateMany({
       where: { id: res.id, status: 'ACTIVE' },
@@ -1150,6 +1189,7 @@ export async function transitionOrderStatusInTx(
   let paymentOverrideUsed = false;
   let paymentOverrideReasonText = '';
 
+  await lockRowById(tx, 'Order', orderId);
   const order = await tx.order.findUnique({
     where: { id: orderId },
     include: { deliveryZone: { select: { deliveryMode: true } } },
@@ -1388,6 +1428,7 @@ export async function verifyOrderPayment(
 
   const result = await runWithLockRetry(() =>
     prisma.$transaction(async (tx) => {
+      await lockRowById(tx, 'Order', orderId);
       const order = await tx.order.findUnique({ where: { id: orderId } });
       if (!order) throw notFound('Order not found.');
       if (order.status === 'EXPIRED') {
@@ -1405,8 +1446,13 @@ export async function verifyOrderPayment(
       maskedExternalRef = maskCode(payment.externalRef);
 
       if (payment.status === 'VERIFIED') {
-        const full = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_DETAIL_INCLUDE });
-        return { order: full, deduplicated: true };
+        return {
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          customerId: order.customerId,
+          paymentStatus: order.paymentStatus,
+          deduplicated: true,
+        };
       }
       if (payment.status !== 'PENDING' && payment.status !== 'FAILED') {
         throw conflict('Only pending or rejected payments can be verified.');
@@ -1427,8 +1473,13 @@ export async function verifyOrderPayment(
       if (updPay.count !== 1) {
         const recheck = await tx.paymentTransaction.findUnique({ where: { id: payment.id } });
         if (recheck?.status === 'VERIFIED') {
-          const full = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_DETAIL_INCLUDE });
-          return { order: full, deduplicated: true };
+          return {
+            orderId: order.id,
+            orderNumber: order.orderNumber,
+            customerId: order.customerId,
+            paymentStatus: order.paymentStatus,
+            deduplicated: true,
+          };
         }
         throw conflict('Payment status changed concurrently; please retry.');
       }
@@ -1456,10 +1507,17 @@ export async function verifyOrderPayment(
         restoredFinanceEntryId = fin.entryId;
       }
 
-      const full = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_DETAIL_INCLUDE });
-      return { order: full, deduplicated: false };
+      return {
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        customerId: order.customerId,
+        paymentStatus: nextPaymentStatus,
+        deduplicated: false,
+      };
     }),
   );
+
+  const full = await prisma.order.findUniqueOrThrow({ where: { id: result.orderId }, include: ORDER_DETAIL_INCLUDE });
 
   if (!result.deduplicated) {
     if (restoredFinanceEntryId !== null) {
@@ -1468,7 +1526,7 @@ export async function verifyOrderPayment(
         action: 'FINANCE_ENTRY_RESTORED',
         entity: 'FinanceEntry',
         entityId: restoredFinanceEntryId,
-        detail: `orderNumber=${result.order.orderNumber}, paymentId=${paymentId}, amountMinor=${verifiedAmount}`,
+        detail: `orderNumber=${result.orderNumber}, paymentId=${paymentId}, amountMinor=${verifiedAmount}`,
         ipAddress: ip,
       });
     }
@@ -1476,22 +1534,22 @@ export async function verifyOrderPayment(
       userId: actorId,
       action: 'PAYMENT_VERIFIED',
       entity: 'Order',
-      entityId: result.order.id,
-      detail: `orderNumber=${result.order.orderNumber}, paymentId=${paymentId}, amountMinor=${verifiedAmount}${maskedExternalRef ? `, code=${maskedExternalRef}` : ''}`,
+      entityId: result.orderId,
+      detail: `orderNumber=${result.orderNumber}, paymentId=${paymentId}, amountMinor=${verifiedAmount}${maskedExternalRef ? `, code=${maskedExternalRef}` : ''}`,
       ipAddress: ip,
     });
     await safeNotify({
-      userId: result.order.customerId,
+      userId: result.customerId,
       type: 'PAYMENT_VERIFIED',
-      title: `Payment verified for order ${result.order.orderNumber}`,
+      title: `Payment verified for order ${result.orderNumber}`,
       body:
-        result.order.paymentStatus === 'PAID'
+        result.paymentStatus === 'PAID'
           ? 'Your payment has been confirmed by the farm.'
           : 'A partial payment has been confirmed by the farm.',
     });
   }
 
-  return { order: toOrderDetail(result.order), deduplicated: result.deduplicated };
+  return { order: toOrderDetail(full), deduplicated: result.deduplicated };
 }
 
 export async function rejectOrderPayment(
@@ -1507,6 +1565,7 @@ export async function rejectOrderPayment(
 
   const updated = await runWithLockRetry(() =>
     prisma.$transaction(async (tx) => {
+      await lockRowById(tx, 'Order', orderId);
       const order = await tx.order.findUnique({ where: { id: orderId } });
       if (!order) throw notFound('Order not found.');
       if (order.status === 'EXPIRED') {
@@ -1555,9 +1614,16 @@ export async function rejectOrderPayment(
         });
       }
 
-      return tx.order.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_DETAIL_INCLUDE });
+      return {
+        id: order.id,
+        orderNumber: order.orderNumber,
+        customerId: order.customerId,
+        status: order.status,
+      };
     }),
   );
+
+  const full = await prisma.order.findUniqueOrThrow({ where: { id: updated.id }, include: ORDER_DETAIL_INCLUDE });
 
   if (voidedFinanceEntryId !== null) {
     await safeAudit({
@@ -1586,7 +1652,7 @@ export async function rejectOrderPayment(
     body: `Your reported payment could not be confirmed: ${input.reason.trim()}`,
   });
 
-  return toOrderDetail(updated);
+  return toOrderDetail(full);
 }
 
 export async function recordInPersonOrderPayment(
@@ -1617,6 +1683,7 @@ export async function recordInPersonOrderPayment(
   try {
     const result = await runWithLockRetry(() =>
       prisma.$transaction(async (tx) => {
+        await lockRowById(tx, 'Order', orderId);
         const order = await tx.order.findUnique({ where: { id: orderId } });
         if (!order) throw notFound('Order not found.');
         if (order.status === 'EXPIRED') {
@@ -1660,30 +1727,37 @@ export async function recordInPersonOrderPayment(
           actorId,
         });
 
-        const full = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_DETAIL_INCLUDE });
-        return { order: full, deduplicated: false };
+        return {
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          customerId: order.customerId,
+          paymentStatus: nextPaymentStatus,
+          deduplicated: false,
+        };
       }),
     );
+
+    const full = await prisma.order.findUniqueOrThrow({ where: { id: result.orderId }, include: ORDER_DETAIL_INCLUDE });
 
     await safeAudit({
       userId: actorId,
       action: 'PAYMENT_RECORDED',
       entity: 'Order',
-      entityId: result.order.id,
-      detail: `orderNumber=${result.order.orderNumber}, method=${input.method}, amountMinor=${input.amountMinor}${maskedRef ? `, code=${maskedRef}` : ''}`,
+      entityId: result.orderId,
+      detail: `orderNumber=${result.orderNumber}, method=${input.method}, amountMinor=${input.amountMinor}${maskedRef ? `, code=${maskedRef}` : ''}`,
       ipAddress: ip,
     });
     await safeNotify({
-      userId: result.order.customerId,
+      userId: result.customerId,
       type: 'PAYMENT_VERIFIED',
-      title: `Payment recorded for order ${result.order.orderNumber}`,
+      title: `Payment recorded for order ${result.orderNumber}`,
       body:
-        result.order.paymentStatus === 'PAID'
+        result.paymentStatus === 'PAID'
           ? 'Your payment has been received by the farm.'
           : 'A partial payment has been received by the farm.',
     });
 
-    return { order: toOrderDetail(result.order), deduplicated: false };
+    return { order: toOrderDetail(full), deduplicated: false };
   } catch (err) {
     if (isP2002(err)) {
       throw conflict('This payment reference or idempotency key could not be used.');

@@ -24,6 +24,7 @@ import {
 } from '@ziwani/shared';
 import type { Prisma } from '@prisma/client';
 import { HttpError, badRequest, conflict, notFound } from '../lib/httpError';
+import { lockRowById, lockRowsById } from '../lib/pgLocks';
 import { prisma } from '../lib/prisma';
 import { audit } from './audit.service';
 import { isP2002, runWithLockRetry } from './medication.service';
@@ -241,9 +242,9 @@ export async function listProducts(query: ProductListQuery): Promise<ProductItem
     ...(query.search
       ? {
           OR: [
-            { sku: { contains: query.search } },
-            { name: { contains: query.search } },
-            { description: { contains: query.search } },
+            { sku: { contains: query.search, mode: 'insensitive' } },
+            { name: { contains: query.search, mode: 'insensitive' } },
+            { description: { contains: query.search, mode: 'insensitive' } },
           ],
         }
       : {}),
@@ -317,9 +318,9 @@ export async function listCatalogue(query: CatalogueQuery): Promise<CustomerCata
     ...(query.search
       ? {
           OR: [
-            { name: { contains: query.search } },
-            { description: { contains: query.search } },
-            { sku: { contains: query.search } },
+            { name: { contains: query.search, mode: 'insensitive' } },
+            { description: { contains: query.search, mode: 'insensitive' } },
+            { sku: { contains: query.search, mode: 'insensitive' } },
           ],
         }
       : {}),
@@ -519,6 +520,7 @@ async function applyProductMovement(params: {
           return { movement: dup, productSku: dup.product.sku, deduplicated: true };
         }
 
+        await lockRowById(tx, 'Product', params.productId);
         const product = await tx.product.findUnique({ where: { id: params.productId } });
         if (!product) throw notFound('Product not found.');
         if (!params.allowInactiveProduct && !product.isActive) {
@@ -559,6 +561,12 @@ async function applyProductMovement(params: {
                 `Egg allocation total (${sumRequested} eggs) must equal ${absUnits} sale unit(s) × ${product.baseUnitsPerSaleUnit} eggs/unit (${expectedEggs} eggs).`,
               );
             }
+
+            await lockRowsById(
+              tx,
+              'EggCollection',
+              requested.map((r) => r.eggCollectionId),
+            );
 
             for (const reqItem of requested) {
               const col = await tx.eggCollection.findUnique({
@@ -605,6 +613,12 @@ async function applyProductMovement(params: {
                   `Egg deallocation total (${sumReq} eggs) must equal ${expectedEggs} eggs.`,
                 );
               }
+
+              await lockRowsById(
+                tx,
+                'EggCollection',
+                positiveReq.map((r) => r.eggCollectionId),
+              );
 
               for (const reqItem of positiveReq) {
                 const agg = await tx.eggCollectionAllocation.aggregate({

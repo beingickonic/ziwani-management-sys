@@ -36,8 +36,8 @@ export async function listUsers(query: UserListQuery): Promise<PaginatedResult<U
   if (query.status) where.status = query.status;
   if (query.search) {
     where.OR = [
-      { fullName: { contains: query.search } },
-      { email: { contains: query.search } },
+      { fullName: { contains: query.search, mode: 'insensitive' } },
+      { email: { contains: query.search, mode: 'insensitive' } },
     ];
   }
   const [total, rows] = await Promise.all([

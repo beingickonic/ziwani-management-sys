@@ -149,10 +149,10 @@ export async function listHealthIncidents(
   if (query.status) where.status = query.status;
   if (query.search) {
     where.OR = [
-      { reference: { contains: query.search } },
-      { title: { contains: query.search } },
-      { observedSymptoms: { contains: query.search } },
-      { flock: { reference: { contains: query.search } } },
+      { reference: { contains: query.search, mode: 'insensitive' } },
+      { title: { contains: query.search, mode: 'insensitive' } },
+      { observedSymptoms: { contains: query.search, mode: 'insensitive' } },
+      { flock: { reference: { contains: query.search, mode: 'insensitive' } } },
     ];
   }
 
@@ -542,10 +542,10 @@ export async function listVeterinaryConsultations(
   if (query.incidentId) where.incidentId = query.incidentId;
   if (query.search) {
     where.OR = [
-      { vetName: { contains: query.search } },
-      { diagnosis: { contains: query.search } },
-      { recommendations: { contains: query.search } },
-      { flock: { reference: { contains: query.search } } },
+      { vetName: { contains: query.search, mode: 'insensitive' } },
+      { diagnosis: { contains: query.search, mode: 'insensitive' } },
+      { recommendations: { contains: query.search, mode: 'insensitive' } },
+      { flock: { reference: { contains: query.search, mode: 'insensitive' } } },
     ];
   }
 

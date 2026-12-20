@@ -18,6 +18,7 @@ import {
 } from '@ziwani/shared';
 import { Prisma, type FeedStockMovement, type FeedType } from '@prisma/client';
 import { badRequest, conflict, notFound } from '../lib/httpError';
+import { lockRowById } from '../lib/pgLocks';
 import { prisma } from '../lib/prisma';
 import { audit } from './audit.service';
 
@@ -269,6 +270,7 @@ async function applyStockMovement(params: {
           return { movement: existingByKey, deduplicated: true };
         }
 
+        await lockRowById(tx, 'FeedType', feedTypeId);
         const ft = await tx.feedType.findUnique({ where: { id: feedTypeId } });
         if (!ft) throw notFound('Feed type not found.');
         if (!allowInactiveFeedType && !ft.isActive) {
@@ -488,11 +490,11 @@ export async function listFeedMovements(
   }
   if (query.search) {
     where.OR = [
-      { feedType: { code: { contains: query.search } } },
-      { feedType: { name: { contains: query.search } } },
-      { flock: { reference: { contains: query.search } } },
-      { house: { code: { contains: query.search } } },
-      { referenceNo: { contains: query.search } },
+      { feedType: { code: { contains: query.search, mode: 'insensitive' } } },
+      { feedType: { name: { contains: query.search, mode: 'insensitive' } } },
+      { flock: { reference: { contains: query.search, mode: 'insensitive' } } },
+      { house: { code: { contains: query.search, mode: 'insensitive' } } },
+      { referenceNo: { contains: query.search, mode: 'insensitive' } },
     ];
   }
 

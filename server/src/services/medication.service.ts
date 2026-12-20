@@ -24,6 +24,7 @@ import {
 } from '@ziwani/shared';
 import { Prisma } from '@prisma/client';
 import { badRequest, conflict, notFound } from '../lib/httpError';
+import { lockRowById } from '../lib/pgLocks';
 import { prisma } from '../lib/prisma';
 import { audit } from './audit.service';
 
@@ -258,9 +259,9 @@ export async function listMedications(query: MedicationListQuery): Promise<Medic
   if (query.isActive !== undefined) where.isActive = query.isActive;
   if (query.search) {
     where.OR = [
-      { code: { contains: query.search } },
-      { name: { contains: query.search } },
-      { activeIngredient: { contains: query.search } },
+      { code: { contains: query.search, mode: 'insensitive' } },
+      { name: { contains: query.search, mode: 'insensitive' } },
+      { activeIngredient: { contains: query.search, mode: 'insensitive' } },
     ];
   }
 
@@ -440,6 +441,7 @@ export async function receiveMedicationStock(
         });
         if (dup) return { movement: dup, deduplicated: true };
 
+        await lockRowById(tx, 'Medication', input.medicationId);
         const med = await tx.medication.findUnique({ where: { id: input.medicationId } });
         if (!med) throw notFound('Medication not found.');
         if (!med.isActive) throw badRequest(`Medication ${med.code} is inactive and cannot receive stock.`);
@@ -458,6 +460,8 @@ export async function receiveMedicationStock(
         });
 
         if (batch) {
+          await lockRowById(tx, 'MedicationBatch', batch.id);
+          batch = await tx.medicationBatch.findUniqueOrThrow({ where: { id: batch.id } });
           if (formatIsoDate(batch.expiryDate) !== input.expiryDate) {
             throw conflict(
               `Batch ${input.batchNumber} already exists with expiry date ${formatIsoDate(batch.expiryDate)}.`,
@@ -603,6 +607,8 @@ export async function deductMedicationForTreatmentInTx(
   displayQuantity: string | null;
   displayUnit: string | null;
 }> {
+  await lockRowById(tx, 'Medication', params.medicationId);
+  await lockRowById(tx, 'MedicationBatch', params.batchId);
   const [med, batch] = await Promise.all([
     tx.medication.findUnique({ where: { id: params.medicationId } }),
     tx.medicationBatch.findUnique({ where: { id: params.batchId } }),
@@ -683,6 +689,8 @@ export async function issueMedicationStock(
         });
         if (dup) return { movement: dup, deduplicated: true };
 
+        await lockRowById(tx, 'Medication', input.medicationId);
+        await lockRowById(tx, 'MedicationBatch', input.batchId);
         const [med, batch] = await Promise.all([
           tx.medication.findUnique({ where: { id: input.medicationId } }),
           tx.medicationBatch.findUnique({ where: { id: input.batchId } }),
@@ -775,6 +783,8 @@ export async function adjustMedicationStock(
         });
         if (dup) return { movement: dup, deduplicated: true };
 
+        await lockRowById(tx, 'Medication', input.medicationId);
+        await lockRowById(tx, 'MedicationBatch', input.batchId);
         const [med, batch] = await Promise.all([
           tx.medication.findUnique({ where: { id: input.medicationId } }),
           tx.medicationBatch.findUnique({ where: { id: input.batchId } }),
@@ -914,6 +924,9 @@ export async function reverseMedicationMovement(
           throw badRequest('Movement has no batch reference and cannot be reversed automatically.');
         }
 
+        await lockRowById(tx, 'Medication', original.medicationId);
+        await lockRowById(tx, 'MedicationBatch', original.batchId);
+
         const reversalDelta = -original.quantityDeltaUnits;
         let balanceBefore: number;
         let balanceAfter: number;
@@ -1010,11 +1023,11 @@ export async function listMedicationMovements(
   }
   if (query.search) {
     where.OR = [
-      { referenceNo: { contains: query.search } },
-      { reason: { contains: query.search } },
-      { medication: { code: { contains: query.search } } },
-      { medication: { name: { contains: query.search } } },
-      { batch: { batchNumber: { contains: query.search } } },
+      { referenceNo: { contains: query.search, mode: 'insensitive' } },
+      { reason: { contains: query.search, mode: 'insensitive' } },
+      { medication: { code: { contains: query.search, mode: 'insensitive' } } },
+      { medication: { name: { contains: query.search, mode: 'insensitive' } } },
+      { batch: { batchNumber: { contains: query.search, mode: 'insensitive' } } },
     ];
   }
 

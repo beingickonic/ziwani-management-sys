@@ -15,6 +15,7 @@ import {
 } from '@ziwani/shared';
 import type { Prisma } from '@prisma/client';
 import { badRequest, conflict, notFound } from '../lib/httpError';
+import { lockRowById } from '../lib/pgLocks';
 import { prisma } from '../lib/prisma';
 import { audit } from './audit.service';
 import { isP2002, runWithLockRetry } from './medication.service';
@@ -159,6 +160,9 @@ export async function createWithdrawalRestrictions(
         if (nonZeroTargets.length === 0) {
           return [];
         }
+
+        // Serialize concurrent withdrawal creation for the same administration under READ COMMITTED.
+        await lockRowById(tx, 'TreatmentAdministration', admin.id);
 
         const adminDateIso = formatIsoDate(admin.eventDate);
         const rows: WithdrawalRow[] = [];

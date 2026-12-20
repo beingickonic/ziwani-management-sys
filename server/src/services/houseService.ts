@@ -107,9 +107,9 @@ export async function listHouses(query: HouseListQuery): Promise<PaginatedResult
   if (query.houseType) where.houseType = query.houseType;
   if (query.search) {
     where.OR = [
-      { code: { contains: query.search } },
-      { name: { contains: query.search } },
-      { section: { contains: query.search } },
+      { code: { contains: query.search, mode: 'insensitive' } },
+      { name: { contains: query.search, mode: 'insensitive' } },
+      { section: { contains: query.search, mode: 'insensitive' } },
     ];
   }
 

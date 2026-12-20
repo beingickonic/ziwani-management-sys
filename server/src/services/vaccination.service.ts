@@ -153,9 +153,9 @@ export async function listVaccines(query: VaccineListQuery): Promise<VaccineItem
   if (query.isActive !== undefined) where.isActive = query.isActive;
   if (query.search) {
     where.OR = [
-      { code: { contains: query.search } },
-      { name: { contains: query.search } },
-      { diseasePrevented: { contains: query.search } },
+      { code: { contains: query.search, mode: 'insensitive' } },
+      { name: { contains: query.search, mode: 'insensitive' } },
+      { diseasePrevented: { contains: query.search, mode: 'insensitive' } },
     ];
   }
 

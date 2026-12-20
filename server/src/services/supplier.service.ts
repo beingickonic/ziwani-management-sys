@@ -21,6 +21,7 @@ import {
 } from '@ziwani/shared';
 import { Prisma } from '@prisma/client';
 import { badRequest, conflict, notFound } from '../lib/httpError';
+import { lockRowById } from '../lib/pgLocks';
 import { prisma } from '../lib/prisma';
 import { audit } from './audit.service';
 import {
@@ -217,17 +218,12 @@ export async function getSupplierBalanceInTx(
 async function lockSupplierInTx(
   tx: Prisma.TransactionClient,
   supplierId: number,
-  now: Date,
+  _now: Date,
 ) {
-  try {
-    return await tx.supplier.update({
-      where: { id: supplierId },
-      data: { updatedAt: now },
-    });
-  } catch (err) {
-    if (isP2025(err)) throw notFound('Supplier not found.');
-    throw err;
-  }
+  await lockRowById(tx, 'Supplier', supplierId);
+  const supplier = await tx.supplier.findUnique({ where: { id: supplierId } });
+  if (!supplier) throw notFound('Supplier not found.');
+  return supplier;
 }
 
 const DELIVERY_INCLUDE = {
@@ -337,10 +333,10 @@ export async function listSuppliers(
     ...(search
       ? {
           OR: [
-            { name: { contains: search } },
-            { nameNormalized: { contains: normalizeSupplierName(search) } },
-            { contactPerson: { contains: search } },
-            { phone: { contains: search } },
+            { name: { contains: search, mode: 'insensitive' } },
+            { nameNormalized: { contains: normalizeSupplierName(search), mode: 'insensitive' } },
+            { contactPerson: { contains: search, mode: 'insensitive' } },
+            { phone: { contains: search, mode: 'insensitive' } },
           ],
         }
       : {}),

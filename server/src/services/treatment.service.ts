@@ -130,13 +130,13 @@ export async function listTreatments(query: TreatmentListQuery): Promise<Paginat
     ...(query.search
       ? {
           OR: [
-            { reference: { contains: query.search } },
-            { reason: { contains: query.search } },
-            { vetInstructionSource: { contains: query.search } },
-            { prescribingVet: { contains: query.search } },
-            { flock: { reference: { contains: query.search } } },
-            { medication: { name: { contains: query.search } } },
-            { medication: { code: { contains: query.search } } },
+            { reference: { contains: query.search, mode: 'insensitive' } },
+            { reason: { contains: query.search, mode: 'insensitive' } },
+            { vetInstructionSource: { contains: query.search, mode: 'insensitive' } },
+            { prescribingVet: { contains: query.search, mode: 'insensitive' } },
+            { flock: { reference: { contains: query.search, mode: 'insensitive' } } },
+            { medication: { name: { contains: query.search, mode: 'insensitive' } } },
+            { medication: { code: { contains: query.search, mode: 'insensitive' } } },
           ],
         }
       : {}),

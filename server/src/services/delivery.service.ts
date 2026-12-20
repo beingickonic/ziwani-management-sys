@@ -21,6 +21,7 @@ import {
 } from '@ziwani/shared';
 import type { Prisma } from '@prisma/client';
 import { badRequest, conflict, notFound } from '../lib/httpError';
+import { lockRowById } from '../lib/pgLocks';
 import { prisma } from '../lib/prisma';
 import { audit } from './audit.service';
 import { runWithLockRetry } from './medication.service';
@@ -236,6 +237,17 @@ export async function listActiveDrivers(): Promise<ActiveDriverOption[]> {
   });
 }
 
+async function lockDeliveryAndOrderInTx(tx: Prisma.TransactionClient, deliveryId: number) {
+  const ref = await tx.delivery.findUnique({
+    where: { id: deliveryId },
+    select: { id: true, orderId: true },
+  });
+  if (!ref) throw notFound('Delivery not found.');
+  // Global lock order: Order -> Delivery -> Product (matches cancelCustomerOrder / transitionOrderStatusInTx)
+  await lockRowById(tx, 'Order', ref.orderId);
+  await lockRowById(tx, 'Delivery', ref.id);
+}
+
 export async function assignDelivery(
   deliveryId: number,
   input: AssignDeliveryInput,
@@ -253,6 +265,7 @@ export async function assignDelivery(
 
   const updated = await runWithLockRetry(() =>
     prisma.$transaction(async (tx) => {
+      await lockDeliveryAndOrderInTx(tx, deliveryId);
       const existing = await tx.delivery.findUnique({
         where: { id: deliveryId },
         include: DISPATCH_INCLUDE,
@@ -320,6 +333,7 @@ export async function startDelivery(
   const now = new Date();
   const txResult = await runWithLockRetry(() =>
     prisma.$transaction(async (tx) => {
+      await lockDeliveryAndOrderInTx(tx, deliveryId);
       const existing = await tx.delivery.findUnique({
         where: { id: deliveryId },
         include: DISPATCH_INCLUDE,
@@ -422,6 +436,7 @@ export async function markDelivered(
   const now = new Date();
   const full = await runWithLockRetry(() =>
     prisma.$transaction(async (tx) => {
+      await lockDeliveryAndOrderInTx(tx, deliveryId);
       const existing = await tx.delivery.findUnique({
         where: { id: deliveryId },
         include: DISPATCH_INCLUDE,
@@ -504,6 +519,7 @@ export async function failDeliveryAttempt(
 ): Promise<DispatchDeliveryItem> {
   const full = await runWithLockRetry(() =>
     prisma.$transaction(async (tx) => {
+      await lockDeliveryAndOrderInTx(tx, deliveryId);
       const existing = await tx.delivery.findUnique({
         where: { id: deliveryId },
         include: DISPATCH_INCLUDE,
@@ -567,6 +583,7 @@ export async function handToCarrier(
   const now = new Date();
   const txResult = await runWithLockRetry(() =>
     prisma.$transaction(async (tx) => {
+      await lockDeliveryAndOrderInTx(tx, deliveryId);
       const existing = await tx.delivery.findUnique({
         where: { id: deliveryId },
         include: DISPATCH_INCLUDE,
@@ -660,6 +677,7 @@ export async function markCollected(
   const now = new Date();
   const outcome = await runWithLockRetry(() =>
     prisma.$transaction(async (tx) => {
+      await lockDeliveryAndOrderInTx(tx, deliveryId);
       const existing = await tx.delivery.findUnique({
         where: { id: deliveryId },
         include: DISPATCH_INCLUDE,
@@ -740,6 +758,7 @@ export async function confirmCustomerParcelDelivery(
   const now = new Date();
   const deliveryId = await runWithLockRetry(() =>
     prisma.$transaction(async (tx) => {
+      await lockRowById(tx, 'Order', orderId);
       const order = await tx.order.findFirst({
         where: { id: orderId, customerId },
         include: { delivery: true },
@@ -748,6 +767,7 @@ export async function confirmCustomerParcelDelivery(
       if (order.fulfilmentMethod !== 'FARM_DELIVERY' || !order.delivery) {
         throw badRequest('Delivery confirmation is only available for parcel delivery orders.');
       }
+      await lockRowById(tx, 'Delivery', order.delivery.id);
       if (order.delivery.deliveryMode !== 'PARCEL') {
         throw badRequest('Customer receipt confirmation is only available for parcel deliveries.');
       }
