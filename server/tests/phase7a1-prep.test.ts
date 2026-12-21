@@ -1,4 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import type { Express } from 'express';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
@@ -16,10 +18,11 @@ import {
 } from '../src/services/medication.service';
 
 const require = createRequire(import.meta.url);
-const apiApp = require('../../api/index.cjs') as Express;
+const apiApp = require('../../api/index.js') as Express;
+const repoRoot = resolve(import.meta.dirname, '..', '..');
 
 describe('Phase 7A-1 — Serverless entry and retry predicates', () => {
-  it('serves /api/health without DB, /api/health/db with SELECT 1 (200/503), and returns JSON 404 for unknown /api routes via api/index.cjs', async () => {
+  it('serves /api/health without DB, /api/health/db with SELECT 1 (200/503), and returns JSON 404 for unknown /api routes via api/index.js', async () => {
     const querySpy = vi.spyOn(prisma, '$queryRaw');
     const health = await request(apiApp).get('/api/health');
     expect(health.status).toBe(200);
@@ -48,6 +51,28 @@ describe('Phase 7A-1 — Serverless entry and retry predicates', () => {
     expect(missing.status).toBe(404);
     expect(missing.headers['content-type']).toContain('application/json');
     expect(typeof missing.body.error).toBe('string');
+  });
+
+  it('matches vercel.json functions patterns to existing supported files in api/', () => {
+    const vercelConfig = JSON.parse(readFileSync(resolve(repoRoot, 'vercel.json'), 'utf8')) as {
+      functions?: Record<string, unknown>;
+    };
+    const patterns = Object.keys(vercelConfig.functions ?? {});
+    expect(patterns.length).toBeGreaterThan(0);
+    for (const pattern of patterns) {
+      expect(pattern.startsWith('api/')).toBe(true);
+      expect(pattern).not.toMatch(/\.cjs$/);
+      expect(existsSync(resolve(repoRoot, pattern))).toBe(true);
+    }
+  });
+
+  it('rewrites /api/* requests to the /api serverless function in vercel.json', () => {
+    const vercelConfig = JSON.parse(readFileSync(resolve(repoRoot, 'vercel.json'), 'utf8')) as {
+      rewrites?: Array<{ source: string; destination: string }>;
+    };
+    const apiRewrite = (vercelConfig.rewrites ?? []).find((r) => /^\/api(\/|$|\()/.test(r.source));
+    expect(apiRewrite).toBeDefined();
+    expect(apiRewrite?.destination).toBe('/api');
   });
 
   it('logs error name, Prisma code, redacted message, and redacted stack while returning a generic 500 response', () => {
