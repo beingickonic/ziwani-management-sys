@@ -38,6 +38,25 @@ interface RequestOptions {
   skipUnauthorizedHandler?: boolean;
 }
 
+const DEFAULT_ERROR_MESSAGE = 'Something went wrong. Try again.';
+const SERVER_ERROR_MESSAGE = 'Something went wrong on our side. Try again in a moment.';
+
+/**
+ * Safely extracts a user-facing error message from an API error payload.
+ * Never stringifies objects or exposes internal details on HTTP 5xx responses.
+ */
+export function extractApiErrorMessage(data: unknown, status: number): string {
+  if (status >= 500) return SERVER_ERROR_MESSAGE;
+  if (data !== null && typeof data === 'object' && !Array.isArray(data)) {
+    const errorField = (data as Record<string, unknown>).error;
+    if (typeof errorField === 'string') {
+      const trimmed = errorField.trim();
+      if (trimmed.length > 0) return trimmed;
+    }
+  }
+  return DEFAULT_ERROR_MESSAGE;
+}
+
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const method = options.method ?? 'GET';
   const headers: Record<string, string> = { Accept: 'application/json' };
@@ -60,9 +79,15 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
 
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    const body = (data ?? {}) as Partial<ApiErrorBody>;
+    const lockedUntil =
+      data !== null && typeof data === 'object' && !Array.isArray(data)
+        ? (() => {
+            const raw = (data as Partial<ApiErrorBody>).lockedUntil;
+            return typeof raw === 'string' ? raw : undefined;
+          })()
+        : undefined;
     if (response.status === 401 && !options.skipUnauthorizedHandler) unauthorizedHandler?.();
-    throw new ApiError(response.status, body.error ?? 'Something went wrong. Try again.', body.lockedUntil);
+    throw new ApiError(response.status, extractApiErrorMessage(data, response.status), lockedUntil);
   }
   return data as T;
 }
