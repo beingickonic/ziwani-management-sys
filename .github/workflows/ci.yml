@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Typecheck, Unit Tests & Build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Set up Node.js 22 LTS
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Generate Prisma Client types locally without connecting to any database
+      - name: Generate Prisma Client
+        run: npx -w server prisma generate
+
+      - name: Validate Prisma schema
+        env:
+          # Syntax-only validation; no database connection is made in CI
+          DATABASE_URL: "postgresql://localhost:5432/ziwani_ci"
+          DIRECT_URL: "postgresql://localhost:5432/ziwani_ci"
+        run: npx -w server prisma validate
+
+      - name: Typecheck all workspaces
+        run: npm run typecheck
+
+      - name: Run shared unit tests
+        run: npm run test -w shared
+
+      - name: Run client unit tests
+        run: npm run test -w client
+
+      - name: Build all workspaces
+        run: npm run build
+
+  secret-scan:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout full history for secret scan
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+
+      # Free for personal GitHub repositories.
+      # If this repository is ever transferred to a GitHub Organization,
+      # add a GITLEAKS_LICENSE secret and pass it in env below.
+      # PR comments are disabled so the workflow stays contents: read only.
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
