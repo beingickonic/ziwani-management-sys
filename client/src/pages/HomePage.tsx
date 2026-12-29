@@ -162,7 +162,7 @@ export function HomePage() {
   const missingAddress = !user.address || user.address.trim().length === 0;
 
   return (
-    <div className="flex flex-col gap-lg">
+    <div className="flex flex-col gap-md">
       <div className="flex flex-wrap items-end justify-between gap-md border-b border-border pb-md">
         <div>
           <h1 className="text-page-title font-bold text-pine">Welcome, {firstNameOf(user.fullName)}</h1>
@@ -170,15 +170,23 @@ export function HomePage() {
             {siteConfig.farmName}, {siteConfig.location}
           </p>
         </div>
-        {activeOrders.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-sm">
           <Link
-            to="/home/products"
-            className="inline-flex min-h-[44px] items-center gap-xs rounded-control bg-pine px-4 py-2 text-label-md font-semibold text-white transition-colors hover:bg-pine-hover"
+            to="/home/orders"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-control border border-border bg-white px-4 py-2 text-label-md font-semibold text-ink transition-colors hover:bg-surface-subtle"
           >
-            <ShoppingBag className="h-4 w-4" aria-hidden="true" />
-            Shop products
+            View orders
           </Link>
-        ) : null}
+          {activeOrders.length > 0 ? (
+            <Link
+              to="/home/products"
+              className="inline-flex min-h-[44px] items-center gap-xs rounded-control bg-pine px-4 py-2 text-label-md font-semibold text-white transition-colors hover:bg-pine-hover"
+            >
+              <ShoppingBag className="h-4 w-4" aria-hidden="true" />
+              Shop products
+            </Link>
+          ) : null}
+        </div>
       </div>
 
       {missingAddress ? (
@@ -237,19 +245,18 @@ export function HomePage() {
             </Button>
           </div>
         ) : activeOrders.length === 0 ? (
-          <div className="p-lg">
-            <EmptyState
-              title="No active orders"
-              description="Browse our farm products to place a new order."
-              action={
-                <Link
-                  to="/home/products"
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-control bg-pine px-4 py-2 text-label-md font-semibold text-white hover:bg-pine-hover"
-                >
-                  Shop products
-                </Link>
-              }
-            />
+          <div className="flex flex-col gap-sm px-lg py-md sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-body-medium text-ink">No active orders</p>
+              <p className="text-body-sm text-ink-muted">Browse our farm products to place a new order.</p>
+            </div>
+            <Link
+              to="/home/products"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-xs rounded-control bg-pine px-4 py-2 text-label-md font-semibold text-white transition-colors hover:bg-pine-hover"
+            >
+              <ShoppingBag className="h-4 w-4" aria-hidden="true" />
+              Shop products
+            </Link>
           </div>
         ) : (
           <ul className="divide-y divide-border">
@@ -384,14 +391,17 @@ export function HomePage() {
                       <span className="text-body-sm font-normal text-ink-muted">/ {product.saleUnitLabel}</span>
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-xs pt-xs">
-                    <QuantityStepper
-                      value={qty}
-                      label={`${product.name} quantity`}
-                      onChange={(next) => setQuantities((prev) => ({ ...prev, [product.id]: next }))}
-                      disabled={addingId === product.id}
-                    />
+                  <div className="mt-auto flex flex-col gap-xs pt-xs">
+                    <div className="flex justify-start">
+                      <QuantityStepper
+                        value={qty}
+                        label={`${product.name} quantity`}
+                        onChange={(next) => setQuantities((prev) => ({ ...prev, [product.id]: next }))}
+                        disabled={addingId === product.id}
+                      />
+                    </div>
                     <Button
+                      className="min-h-[44px] w-full"
                       disabled={addingId === product.id}
                       onClick={() => addMutation.mutate({ productId: product.id, quantityUnits: qty })}
                     >
@@ -465,9 +475,17 @@ export function HomePage() {
           id="where-we-deliver-panel"
           className={`${zonesOpen ? 'block' : 'hidden lg:block'} border-t border-border p-lg`}
         >
-          <p className="mb-md text-body-md text-ink-muted">
-            Farm pickup is available at {siteConfig.farmName}, {siteConfig.location}.
-          </p>
+          <div className="mb-md flex flex-wrap items-center justify-between gap-sm">
+            <p className="text-body-md text-ink-muted">
+              Farm pickup is available at {siteConfig.farmName}, {siteConfig.location}.
+            </p>
+            <Link
+              to="/home/support"
+              className="inline-flex min-h-[44px] items-center text-label-md text-pine underline"
+            >
+              Delivery and pickup FAQs
+            </Link>
+          </div>
           {zonesQuery.isLoading ? (
             <p className="text-body-sm text-ink-muted">Loading delivery zones...</p>
           ) : activeZonesWithFee.length === 0 ? (

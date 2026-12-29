@@ -208,6 +208,13 @@ describe('Part B — HomePage content', () => {
     expect(screen.queryByRole('button', { name: 'How ordering works' })).not.toBeInTheDocument();
   });
 
+  it('renders a secondary View orders action in the welcome header and a compact no-active-orders state', async () => {
+    renderWithProviders(<HomePage />);
+    expect(await screen.findByText('No active orders')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View orders' })).toHaveAttribute('href', '/home/orders');
+    expect(screen.getAllByRole('link', { name: /shop products/i })).toHaveLength(1);
+  });
+
   it('shows profile nudge when address is missing and hides it when set', async () => {
     useAuthMock.mockReturnValue({ user: { ...customerWithAddress, address: '' }, setAuthUser: vi.fn() });
     const { unmount } = renderWithProviders(<HomePage />);
