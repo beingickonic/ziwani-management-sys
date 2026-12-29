@@ -23,6 +23,7 @@ import { Prisma } from '@prisma/client';
 import { badRequest, conflict, notFound } from '../lib/httpError';
 import { lockRowById } from '../lib/pgLocks';
 import { prisma } from '../lib/prisma';
+import { summarizeError } from '../lib/redact';
 import { audit } from './audit.service';
 import {
   ensureDefaultFinanceCategories,
@@ -53,7 +54,7 @@ async function safeAudit(entry: Parameters<typeof audit>[0]): Promise<void> {
   try {
     await audit(entry);
   } catch (err) {
-    console.error('[supplier.service] Post-commit audit failed:', err);
+    console.error('[supplier.service] Post-commit audit failed:', summarizeError(err));
   }
 }
 

@@ -1,6 +1,7 @@
 import { reportExportLogSchema, reportQuerySchema, reportSlugSchema } from '@ziwani/shared';
 import { Router } from 'express';
 import { asyncHandler } from '../lib/asyncHandler';
+import { summarizeError } from '../lib/redact';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { audit } from '../services/audit.service';
 import { buildReportCsv, generateReport } from '../services/reports.service';
@@ -28,7 +29,7 @@ reportsRouter.get(
         ipAddress: req.ip,
       });
     } catch (err) {
-      console.error('[reports.routes] Failed to write REPORT_EXPORTED audit entry:', err);
+      console.error('[reports.routes] Failed to write REPORT_EXPORTED audit entry:', summarizeError(err));
     }
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');

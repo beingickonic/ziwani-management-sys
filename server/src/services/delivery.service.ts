@@ -23,6 +23,7 @@ import type { Prisma } from '@prisma/client';
 import { badRequest, conflict, notFound } from '../lib/httpError';
 import { lockRowById } from '../lib/pgLocks';
 import { prisma } from '../lib/prisma';
+import { summarizeError } from '../lib/redact';
 import { audit } from './audit.service';
 import { runWithLockRetry } from './medication.service';
 import { getCustomerOrderById, transitionOrderStatusInTx } from './order.service';
@@ -62,7 +63,7 @@ async function safeAudit(entry: Parameters<typeof audit>[0]): Promise<void> {
   try {
     await audit(entry);
   } catch (err) {
-    console.error('[delivery.service] Post-commit audit failed:', err);
+    console.error('[delivery.service] Post-commit audit failed:', summarizeError(err));
   }
 }
 
@@ -83,7 +84,7 @@ async function safeNotify(input: {
       },
     });
   } catch (err) {
-    console.error('[delivery.service] Post-commit notification failed:', err);
+    console.error('[delivery.service] Post-commit notification failed:', summarizeError(err));
   }
 }
 

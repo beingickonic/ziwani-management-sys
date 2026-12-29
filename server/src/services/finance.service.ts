@@ -19,6 +19,7 @@ import {
 } from '@ziwani/shared';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
+import { summarizeError } from '../lib/redact';
 import { badRequest, conflict, notFound } from '../lib/httpError';
 import { isP2002, runWithLockRetry } from './medication.service';
 import { audit } from './audit.service';
@@ -60,7 +61,7 @@ async function safeAudit(entry: Parameters<typeof audit>[0]): Promise<void> {
   try {
     await audit(entry);
   } catch (err) {
-    console.error('Finance audit log write failed:', err);
+    console.error('Finance audit log write failed:', summarizeError(err));
   }
 }
 

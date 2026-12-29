@@ -26,6 +26,7 @@ import type { Prisma } from '@prisma/client';
 import { HttpError, badRequest, conflict, notFound } from '../lib/httpError';
 import { lockRowById, lockRowsById } from '../lib/pgLocks';
 import { prisma } from '../lib/prisma';
+import { summarizeError } from '../lib/redact';
 import { audit } from './audit.service';
 import { isP2002, runWithLockRetry } from './medication.service';
 
@@ -43,7 +44,7 @@ async function safeAudit(entry: Parameters<typeof audit>[0]): Promise<void> {
   try {
     await audit(entry);
   } catch (err) {
-    console.error('[product.service] Post-commit audit log failed:', err);
+    console.error('[product.service] Post-commit audit log failed:', summarizeError(err));
   }
 }
 

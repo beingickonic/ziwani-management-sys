@@ -20,6 +20,7 @@ import type { Prisma } from '@prisma/client';
 import crypto from 'node:crypto';
 import { HttpError, badRequest, conflict, notFound } from '../lib/httpError';
 import { prisma } from '../lib/prisma';
+import { redactSensitive } from '../lib/redact';
 import { audit } from './audit.service';
 import {
   deductMedicationForTreatmentInTx,
@@ -423,7 +424,7 @@ export async function recordTreatmentAdministration(
         administrationId: outcome.administration.id,
         movementId: outcome.administration.stockMovementId,
         actorId,
-        error: auditErr instanceof Error ? auditErr.message : String(auditErr),
+        error: redactSensitive(auditErr instanceof Error ? auditErr.message : String(auditErr)),
       });
     }
   }

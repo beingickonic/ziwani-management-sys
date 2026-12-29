@@ -27,6 +27,7 @@ import { randomBytes } from 'node:crypto';
 import { badRequest, conflict, forbidden, notFound } from '../lib/httpError';
 import { lockRowById, lockRowsById } from '../lib/pgLocks';
 import { prisma } from '../lib/prisma';
+import { summarizeError } from '../lib/redact';
 import { audit } from './audit.service';
 import { recordOrderPaymentFinanceEntryInTx, voidOrderPaymentFinanceEntryInTx } from './finance.service';
 import { isP2002, runWithLockRetry } from './medication.service';
@@ -52,14 +53,14 @@ async function safeNotify(entry: {
   try {
     await prisma.notification.create({ data: entry });
   } catch (err) {
-    console.error('[order.service] Post-commit notification failed:', err);
+    console.error('[order.service] Post-commit notification failed:', summarizeError(err));
   }
 }
 async function safeAudit(entry: Parameters<typeof audit>[0]): Promise<void> {
   try {
     await audit(entry);
   } catch (err) {
-    console.error('[order.service] Post-commit audit log failed:', err);
+    console.error('[order.service] Post-commit audit log failed:', summarizeError(err));
   }
 }
 

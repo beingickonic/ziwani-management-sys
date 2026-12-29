@@ -17,6 +17,7 @@ import type { Prisma } from '@prisma/client';
 import { badRequest, conflict, notFound } from '../lib/httpError';
 import { lockRowById } from '../lib/pgLocks';
 import { prisma } from '../lib/prisma';
+import { redactSensitive } from '../lib/redact';
 import { audit } from './audit.service';
 import { isP2002, runWithLockRetry } from './medication.service';
 
@@ -104,7 +105,7 @@ async function safeAudit(event: Parameters<typeof audit>[0]): Promise<void> {
       entity: event.entity,
       entityId: event.entityId,
       userId: event.userId,
-      error: err instanceof Error ? err.message : String(err),
+      error: redactSensitive(err instanceof Error ? err.message : String(err)),
     });
   }
 }
