@@ -75,6 +75,27 @@ describe('Phase 7A-1 — Serverless entry and retry predicates', () => {
     expect(apiRewrite?.destination).toBe('/api');
   });
 
+  it('configures baseline HTTP security headers and report-only CSP in vercel.json', () => {
+    const vercelConfig = JSON.parse(readFileSync(resolve(repoRoot, 'vercel.json'), 'utf8')) as {
+      headers?: Array<{ source: string; headers: Array<{ key: string; value: string }> }>;
+    };
+    const globalRule = (vercelConfig.headers ?? []).find((h) => h.source === '/(.*)');
+    expect(globalRule).toBeDefined();
+    const map = new Map((globalRule?.headers ?? []).map((h) => [h.key, h.value]));
+
+    expect(map.get('Strict-Transport-Security')).toContain('max-age=');
+    expect(map.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(map.get('X-Frame-Options')).toBe('DENY');
+    expect(map.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
+    expect(map.get('Permissions-Policy')).toContain('camera=()');
+    const csp = map.get('Content-Security-Policy-Report-Only');
+    expect(csp).toBeDefined();
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("object-src 'none'");
+    expect(csp).toContain('https://fonts.googleapis.com');
+    expect(csp).toContain('https://fonts.gstatic.com');
+  });
+
   it('logs error name, Prisma code, redacted message, and redacted stack while returning a generic 500 response', () => {
     const errorLogSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const fakeErr = Object.assign(
