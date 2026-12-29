@@ -41,7 +41,15 @@ export function AppLayout() {
         <Sidebar role={user.role} onSignOut={handleSignOut} />
         <div className="lg:pl-sidebar-width">
           <TopBar user={user} />
-          <main id="main" tabIndex={-1} className="mx-auto max-w-[1280px] px-lg pb-[calc(theme(spacing.bottombar-height)+24px)] pt-lg lg:px-xl lg:pb-xl lg:pt-xl">
+          <main
+            id="main"
+            tabIndex={-1}
+            className={
+              user.role === 'CUSTOMER'
+                ? 'mx-auto max-w-[1280px] px-lg pb-[calc(64px+env(safe-area-inset-bottom)+24px)] pt-lg lg:px-xl lg:pb-xl lg:pt-xl'
+                : 'mx-auto max-w-[1280px] px-lg pb-[calc(theme(spacing.bottombar-height)+24px)] pt-lg lg:px-xl lg:pb-xl lg:pt-xl'
+            }
+          >
             <div className="mb-lg md:hidden">
               <ModuleSearch role={user.role} />
             </div>

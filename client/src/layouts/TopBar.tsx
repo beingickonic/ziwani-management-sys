@@ -71,12 +71,15 @@ export function TopBar({ user }: { user: AuthUser }) {
             type="button"
             onClick={() => setDrawerOpen(true)}
             aria-label={count > 0 ? `Notifications, ${count} unread` : 'Notifications, none unread'}
-            className="relative inline-flex h-10 w-10 items-center justify-center rounded-control border border-border bg-white text-ink hover:bg-surface-subtle"
+            className="relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-control border border-border bg-white text-ink hover:bg-surface-subtle"
           >
             <Bell size={18} aria-hidden="true" />
             {count > 0 ? (
-              <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-brick px-1 text-label-sm text-white tabular-nums">
-                {count}
+              <span
+                aria-hidden="true"
+                className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-brick px-1 text-label-sm text-white tabular-nums"
+              >
+                {count > 9 ? '9+' : String(count)}
               </span>
             ) : null}
           </button>

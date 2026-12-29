@@ -1,21 +1,38 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatKsh, updateProfileSchema, type ChangePasswordInput, type UpdateProfileInput } from '@ziwani/shared';
-import { AlertCircle, Mail, Phone, ShoppingBag } from 'lucide-react';
+import { AlertCircle, ChevronDown, MapPin, RotateCcw, ShoppingBag, ShoppingCart } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link } from 'react-router-dom';
 import { z } from 'zod';
 import { Button, EmptyState, PageHeader, Panel, StatusDot, TextField, useToast } from '../components';
 import { useAuth } from '../features/auth/AuthContext';
+
+function firstNameOf(fullName: string): string {
+  const trimmed = fullName.trim();
+  return trimmed.split(/\s+/)[0] || trimmed;
+}
+
+function deliveryModeLabel(mode: string | undefined): string | null {
+  if (mode === 'PARCEL') return 'Parcel to a stage';
+  if (mode === 'BODA') return 'Boda delivery to the door';
+  return null;
+}
+import { CatalogueImage } from '../features/catalogue/CatalogueImage';
 import {
   getCustomerOrderStatusDisplay,
   getCustomerPaymentStatusDisplay,
 } from '../features/catalogue/orderStatusLabels';
+import { QuantityStepper } from '../features/catalogue/QuantityStepper';
+import { CustomerContactBlock } from '../features/customer/CustomerContactBlock';
+import { CustomerFaq } from '../features/customer/CustomerFaq';
 import { ApiError } from '../lib/api';
 import { formatDate } from '../lib/format';
 import { siteConfig } from '../lib/siteConfig';
 import { authService } from '../services/auth';
+import { cartService, mapCartError } from '../services/cart';
+import { catalogueService } from '../services/catalogue';
 import { notificationsService } from '../services/notifications';
 import { ordersService } from '../services/orders';
 
@@ -41,42 +58,143 @@ type ChangePasswordFormValues = z.infer<typeof changePasswordFormSchema>;
 
 export function HomePage() {
   const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+
+  const [quantities, setQuantities] = useState<Record<number, number>>({});
+  const [addingId, setAddingId] = useState<number | null>(null);
+  const [zonesOpen, setZonesOpen] = useState(false);
+  const [howItWorksOpen, setHowItWorksOpen] = useState(false);
+  const [reorderResult, setReorderResult] = useState<{
+    addedCount: number;
+    skippedUnavailable: string[];
+    failedTransient: string[];
+  } | null>(null);
+
   const ordersQuery = useQuery({
     queryKey: ['customer-orders', 'home'],
     queryFn: () => ordersService.listMine({ page: 1, pageSize: 10 }),
   });
 
+  const catalogueQuery = useQuery({
+    queryKey: ['customer-catalogue', 'home-popular'],
+    queryFn: () => catalogueService.list(),
+  });
+
+  const zonesQuery = useQuery({
+    queryKey: ['customer-delivery-zones'],
+    queryFn: ordersService.listDeliveryZones,
+  });
+
+  const addMutation = useMutation({
+    mutationFn: ({ productId, quantityUnits }: { productId: number; quantityUnits: number }) =>
+      cartService.upsertItem(productId, quantityUnits),
+    onMutate: ({ productId }) => setAddingId(productId),
+    onSuccess: (cart) => {
+      queryClient.setQueryData(['customer-cart'], cart);
+      toast.show('Added to cart');
+    },
+    onError: (err) => toast.show(mapCartError(err), 'error'),
+    onSettled: () => setAddingId(null),
+  });
+
+  const orderAgainMutation = useMutation({
+    mutationFn: async (orderId: number) => {
+      const order = await ordersService.getMine(orderId);
+      let addedCount = 0;
+      const skippedUnavailable: string[] = [];
+      const failedTransient: string[] = [];
+      for (const item of order.items) {
+        try {
+          const cart = await cartService.upsertItem(item.productId, item.quantityUnits);
+          queryClient.setQueryData(['customer-cart'], cart);
+          addedCount += 1;
+        } catch (err) {
+          if (
+            err instanceof ApiError &&
+            (err.status === 400 || err.status === 404 || err.status === 409 || err.status === 410)
+          ) {
+            skippedUnavailable.push(item.nameSnapshot);
+          } else {
+            failedTransient.push(item.nameSnapshot);
+          }
+        }
+      }
+      return { addedCount, skippedUnavailable, failedTransient };
+    },
+    onSuccess: (result) => {
+      setReorderResult(result);
+      void queryClient.invalidateQueries({ queryKey: ['customer-cart'] });
+      if (
+        result.addedCount > 0 &&
+        result.skippedUnavailable.length === 0 &&
+        result.failedTransient.length === 0
+      ) {
+        toast.show('Added past order items to cart at current prices');
+      }
+    },
+    onError: (err) =>
+      toast.show(err instanceof ApiError ? err.message : 'Could not load that past order.', 'error'),
+  });
+
   if (!user) return null;
 
+  const allOrders = ordersQuery.data?.items ?? [];
+  const totalOrders = ordersQuery.data?.total ?? 0;
   const terminalStatuses = new Set(['COMPLETED', 'CANCELLED', 'EXPIRED', 'REFUNDED']);
-  const activeOrders = (ordersQuery.data?.items ?? [])
-    .filter((o) => !terminalStatuses.has(o.status))
-    .slice(0, 3);
-  const needsPaymentCode = (ordersQuery.data?.items ?? []).filter(
+  const activeOrders = allOrders.filter((o) => !terminalStatuses.has(o.status)).slice(0, 3);
+  const latestCompletedOrder = allOrders.find(
+    (o) => o.status === 'DELIVERED' || o.status === 'COMPLETED',
+  );
+  const needsPaymentCode = allOrders.filter(
     (o) =>
       o.status === 'PENDING_PAYMENT' &&
       o.paymentMethod === 'MPESA_MANUAL' &&
       o.paymentStatus === 'UNPAID' &&
       !o.hasReportedPayment,
   );
+  const popularProducts = (catalogueQuery.data ?? [])
+    .filter((p) => p.availabilityStatus !== 'OUT_OF_STOCK')
+    .slice(0, 4);
+  const activeZonesWithFee = (zonesQuery.data ?? []).filter(
+    (z) => z.isActive && z.feeMinor !== null && z.feeMinor > 0,
+  );
+  const missingAddress = !user.address || user.address.trim().length === 0;
 
   return (
     <div className="flex flex-col gap-lg">
       <div className="flex flex-wrap items-end justify-between gap-md border-b border-border pb-md">
         <div>
-          <h1 className="text-page-title font-bold text-pine">Welcome, {user.fullName}</h1>
+          <h1 className="text-page-title font-bold text-pine">Welcome, {firstNameOf(user.fullName)}</h1>
           <p className="mt-xs text-body-md text-ink-muted">
-            {siteConfig.farmName} · {siteConfig.location}
+            {siteConfig.farmName}, {siteConfig.location}
           </p>
         </div>
-        <Link
-          to="/home/products"
-          className="inline-flex min-h-[44px] items-center gap-xs rounded-control bg-pine px-4 py-2 text-label-md font-semibold text-white transition-colors hover:bg-pine-hover"
-        >
-          <ShoppingBag className="h-4 w-4" aria-hidden="true" />
-          Shop products
-        </Link>
+        {activeOrders.length > 0 ? (
+          <Link
+            to="/home/products"
+            className="inline-flex min-h-[44px] items-center gap-xs rounded-control bg-pine px-4 py-2 text-label-md font-semibold text-white transition-colors hover:bg-pine-hover"
+          >
+            <ShoppingBag className="h-4 w-4" aria-hidden="true" />
+            Shop products
+          </Link>
+        ) : null}
       </div>
+
+      {missingAddress ? (
+        <div className="flex flex-wrap items-center justify-between gap-sm rounded-panel border border-border bg-white p-md">
+          <div className="flex items-center gap-sm text-body-md text-ink">
+            <MapPin className="h-5 w-5 shrink-0 text-pine" aria-hidden="true" />
+            <span>Add your delivery address to check out faster.</span>
+          </div>
+          <Link
+            to="/home/account"
+            className="inline-flex min-h-[44px] items-center text-label-md font-semibold text-pine underline"
+          >
+            Go to My account
+          </Link>
+        </div>
+      ) : null}
 
       {needsPaymentCode.length > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-sm rounded-panel border border-amber bg-amber-tint p-md">
@@ -89,9 +207,9 @@ export function HomePage() {
           </div>
           <Link
             to={`/home/orders/${needsPaymentCode[0]!.id}`}
-            className="text-label-md font-semibold text-pine underline"
+            className="inline-flex min-h-[44px] items-center text-label-md font-semibold text-pine underline"
           >
-            Enter payment code
+            Report payment
           </Link>
         </div>
       ) : null}
@@ -99,7 +217,7 @@ export function HomePage() {
       <Panel
         title="Active orders"
         action={
-          <Link to="/home/orders" className="text-label-md text-pine underline">
+          <Link to="/home/orders" className="inline-flex min-h-[44px] items-center text-label-md text-pine underline">
             View all orders
           </Link>
         }
@@ -138,6 +256,11 @@ export function HomePage() {
             {activeOrders.map((o) => {
               const orderDisp = getCustomerOrderStatusDisplay(o.status, o.fulfilmentMethod);
               const payDisp = getCustomerPaymentStatusDisplay(o.paymentStatus, o.hasReportedPayment);
+              const canReportPayment =
+                o.status === 'PENDING_PAYMENT' &&
+                o.paymentMethod === 'MPESA_MANUAL' &&
+                o.paymentStatus === 'UNPAID' &&
+                !o.hasReportedPayment;
               return (
                 <li key={o.id} className="flex flex-col gap-sm p-lg sm:flex-row sm:items-center sm:justify-between">
                   <div>
@@ -150,14 +273,23 @@ export function HomePage() {
                       <StatusDot tone={payDisp.tone} hollow={payDisp.hollow} label={`Payment: ${payDisp.label}`} />
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-md sm:justify-end">
+                  <div className="flex flex-wrap items-center justify-between gap-sm sm:justify-end">
                     <span className="text-section-title font-bold tabular-nums text-ink">{formatKsh(o.totalMinor)}</span>
-                    <Link
-                      to={`/home/orders/${o.id}`}
-                      className="inline-flex min-h-[44px] items-center justify-center rounded-control border border-border bg-white px-4 py-2 text-label-md font-semibold text-ink hover:bg-surface-subtle"
-                    >
-                      View
-                    </Link>
+                    {canReportPayment ? (
+                      <Link
+                        to={`/home/orders/${o.id}`}
+                        className="inline-flex min-h-[44px] items-center justify-center rounded-control bg-pine px-4 py-2 text-label-md font-semibold text-white hover:bg-pine-hover"
+                      >
+                        Report payment
+                      </Link>
+                    ) : (
+                      <Link
+                        to={`/home/orders/${o.id}`}
+                        className="inline-flex min-h-[44px] items-center justify-center rounded-control border border-border bg-white px-4 py-2 text-label-md font-semibold text-ink hover:bg-surface-subtle"
+                      >
+                        View
+                      </Link>
+                    )}
                   </div>
                 </li>
               );
@@ -166,17 +298,212 @@ export function HomePage() {
         )}
       </Panel>
 
-      <Panel title="Questions or support?" className="p-lg">
-        <div className="flex flex-wrap gap-lg text-body-md text-ink">
-          <span className="inline-flex items-center gap-xs">
-            <Phone className="h-4 w-4 text-pine" aria-hidden="true" />
-            <span>{siteConfig.phone}</span>
-          </span>
-          <span className="inline-flex items-center gap-xs">
-            <Mail className="h-4 w-4 text-pine" aria-hidden="true" />
-            <span>{siteConfig.email}</span>
-          </span>
+      {latestCompletedOrder ? (
+        <Panel title="Order again">
+          <div className="flex flex-col gap-sm sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-body-medium text-ink">
+                {latestCompletedOrder.orderNumber} ({formatDate(latestCompletedOrder.createdAt.slice(0, 10))})
+              </p>
+              <p className="text-body-sm text-ink-muted">
+                Items are added to your cart at current prices. Availability and limits are checked automatically.
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              disabled={orderAgainMutation.isPending}
+              onClick={() => {
+                setReorderResult(null);
+                orderAgainMutation.mutate(latestCompletedOrder.id);
+              }}
+            >
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              {orderAgainMutation.isPending ? 'Adding...' : 'Order again'}
+            </Button>
+          </div>
+          {reorderResult ? (
+            <div role="status" className="mt-md rounded-control border border-border bg-paper p-md text-body-sm text-ink">
+              <p>
+                {reorderResult.addedCount > 0
+                  ? `${reorderResult.addedCount} ${reorderResult.addedCount === 1 ? 'item' : 'items'} added to your cart at current prices.`
+                  : 'No items from that order could be added right now.'}
+              </p>
+              {reorderResult.skippedUnavailable.length > 0 ? (
+                <p className="mt-xs text-brick-text">
+                  Skipped unavailable items: {reorderResult.skippedUnavailable.join(', ')}.
+                </p>
+              ) : null}
+              {reorderResult.failedTransient.length > 0 ? (
+                <p className="mt-xs text-brick-text">
+                  Could not add due to a temporary connection or server error (try again):{' '}
+                  {reorderResult.failedTransient.join(', ')}.
+                </p>
+              ) : null}
+              {reorderResult.addedCount > 0 ? (
+                <Link
+                  to="/home/cart"
+                  className="mt-xs inline-flex min-h-[44px] items-center font-semibold text-pine underline"
+                >
+                  Open cart
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
+        </Panel>
+      ) : null}
+
+      {popularProducts.length > 0 ? (
+        <Panel
+          title="Popular products"
+          action={
+            <Link to="/home/products" className="inline-flex min-h-[44px] items-center text-label-md text-pine underline">
+              Browse all
+            </Link>
+          }
+        >
+          <div className="grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-4">
+            {popularProducts.map((product) => {
+              const qty = quantities[product.id] ?? 1;
+              return (
+                <div
+                  key={product.id}
+                  className="flex flex-col gap-sm rounded-control border border-border bg-paper p-md"
+                >
+                  <Link to={`/home/products/${product.id}`} className="block">
+                    <CatalogueImage src={product.imageUrl} alt={product.name} />
+                  </Link>
+                  <div className="flex flex-1 flex-col gap-xs">
+                    <Link
+                      to={`/home/products/${product.id}`}
+                      className="text-body-medium text-ink hover:text-pine hover:underline"
+                    >
+                      {product.name}
+                    </Link>
+                    <p className="text-body-md font-bold tabular-nums text-pine">
+                      {formatKsh(product.unitPriceMinor)}{' '}
+                      <span className="text-body-sm font-normal text-ink-muted">/ {product.saleUnitLabel}</span>
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-xs pt-xs">
+                    <QuantityStepper
+                      value={qty}
+                      label={`${product.name} quantity`}
+                      onChange={(next) => setQuantities((prev) => ({ ...prev, [product.id]: next }))}
+                      disabled={addingId === product.id}
+                    />
+                    <Button
+                      disabled={addingId === product.id}
+                      onClick={() => addMutation.mutate({ productId: product.id, quantityUnits: qty })}
+                    >
+                      <ShoppingCart className="h-4 w-4" aria-hidden="true" />
+                      {addingId === product.id ? 'Adding...' : 'Add to cart'}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Panel>
+      ) : null}
+
+      {ordersQuery.isSuccess && totalOrders === 0 ? (
+        <Panel flush>
+          <button
+            type="button"
+            aria-expanded={howItWorksOpen}
+            aria-controls="how-ordering-works-panel"
+            onClick={() => setHowItWorksOpen((v) => !v)}
+            className="flex min-h-[48px] w-full items-center justify-between gap-md px-lg py-md text-left text-section-title font-semibold text-ink hover:bg-surface-subtle"
+          >
+            <span>How ordering works</span>
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 text-ink-muted transition-transform ${howItWorksOpen ? 'rotate-180' : ''}`}
+              aria-hidden="true"
+            />
+          </button>
+          {howItWorksOpen ? (
+            <ol
+              id="how-ordering-works-panel"
+              className="grid grid-cols-1 gap-md border-t border-border p-lg text-body-md text-ink-muted sm:grid-cols-2 lg:grid-cols-4"
+            >
+              <li>
+                <p className="font-semibold text-ink">1. Browse and add to cart</p>
+                <p className="mt-xs text-body-sm">Pick eggs or poultry products and choose your quantities.</p>
+              </li>
+              <li>
+                <p className="font-semibold text-ink">2. Place your order</p>
+                <p className="mt-xs text-body-sm">Choose farm pickup or a delivery zone and submit your order.</p>
+              </li>
+              <li>
+                <p className="font-semibold text-ink">3. Pay via {siteConfig.paymentMethodLabel}</p>
+                <p className="mt-xs text-body-sm">Send payment and enter your M-Pesa code on your order page.</p>
+              </li>
+              <li>
+                <p className="font-semibold text-ink">4. Confirm and receive</p>
+                <p className="mt-xs text-body-sm">The farm verifies payment, prepares your order, and dispatches or readies pickup.</p>
+              </li>
+            </ol>
+          ) : null}
+        </Panel>
+      ) : null}
+
+      <Panel flush>
+        <button
+          type="button"
+          aria-expanded={zonesOpen}
+          aria-controls="where-we-deliver-panel"
+          onClick={() => setZonesOpen((v) => !v)}
+          className="flex min-h-[48px] w-full items-center justify-between gap-md px-lg py-md text-left text-section-title font-semibold text-ink hover:bg-surface-subtle"
+        >
+          <span>Where we deliver</span>
+          <ChevronDown
+            className={`h-4 w-4 shrink-0 text-ink-muted transition-transform ${zonesOpen ? 'rotate-180' : ''}`}
+            aria-hidden="true"
+          />
+        </button>
+        <div
+          id="where-we-deliver-panel"
+          className={`${zonesOpen ? 'block' : 'hidden lg:block'} border-t border-border p-lg`}
+        >
+          <p className="mb-md text-body-md text-ink-muted">
+            Farm pickup is available at {siteConfig.farmName}, {siteConfig.location}.
+          </p>
+          {zonesQuery.isLoading ? (
+            <p className="text-body-sm text-ink-muted">Loading delivery zones...</p>
+          ) : activeZonesWithFee.length === 0 ? (
+            <p className="text-body-sm text-ink-muted">No delivery zones with fees are currently available.</p>
+          ) : (
+            <ul className="grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-3">
+              {activeZonesWithFee.map((zone) => (
+                <li key={zone.id} className="rounded-control border border-border bg-paper p-md">
+                  <div className="flex items-start justify-between gap-sm">
+                    <p className="text-body-medium text-ink">{zone.name}</p>
+                    <span className="shrink-0 text-body-md font-bold tabular-nums text-pine">
+                      {formatKsh(zone.feeMinor!)}
+                    </span>
+                  </div>
+                  {deliveryModeLabel(zone.deliveryMode) ? (
+                    <p className="mt-xs text-label-sm text-ink-muted">
+                      {deliveryModeLabel(zone.deliveryMode)}
+                    </p>
+                  ) : null}
+                  {zone.description ? (
+                    <p className="mt-xs text-body-sm text-ink-muted">{zone.description}</p>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
+      </Panel>
+
+      <Panel title="Questions or support?" className="p-lg">
+        <CustomerContactBlock />
+        <p className="mt-sm">
+          <Link to="/home/support" className="inline-flex min-h-[44px] items-center text-label-md font-medium text-pine underline">
+            Help and support
+          </Link>
+        </p>
       </Panel>
     </div>
   );
@@ -322,7 +649,7 @@ export function CustomerAccountPage() {
   return (
     <>
       <PageHeader
-        title="My Account"
+        title="My account"
         description="Manage your contact details and account security."
         actions={<StatusDot tone={STATUS_TONE[user.status] ?? 'grey'} label={user.status} />}
       />
@@ -411,6 +738,18 @@ export function CustomerAccountPage() {
           </form>
         </Panel>
       </div>
+
+      <Panel title="Need help?" className="mt-xl">
+        <p className="text-body-md text-ink-muted">
+          Read answers about payments, cancellation, and delivery, or contact the farm office.
+        </p>
+        <Link
+          to="/home/support"
+          className="mt-xs inline-flex min-h-[44px] items-center text-label-md font-semibold text-pine underline"
+        >
+          Help and support
+        </Link>
+      </Panel>
     </>
   );
 }
@@ -420,7 +759,7 @@ export { CustomerCataloguePage as CustomerProductsPage } from './CustomerCatalog
 export function CustomerOrdersPage() {
   return (
     <>
-      <PageHeader title="My Orders" description="Online ordering and order history." />
+      <PageHeader title="My orders" description="Online ordering and order history." />
       <Panel>
         <EmptyState
           title="Online ordering is not enabled yet"
@@ -457,47 +796,15 @@ export function CustomerDeliveriesPage() {
 
 export function CustomerSupportPage() {
   return (
-    <>
-      <PageHeader title="Help & Support" description={`${siteConfig.farmName} · ${siteConfig.location}`} />
-      <div className="grid grid-cols-1 gap-xl lg:grid-cols-2">
-        <Panel title="Farm office & contact">
-          <dl className="flex flex-col gap-md">
-            <div>
-              <dt className="text-label-sm text-ink-muted">Farm</dt>
-              <dd className="mt-xs text-body-medium text-ink">{siteConfig.farmName}</dd>
-            </div>
-            <div>
-              <dt className="text-label-sm text-ink-muted">Location</dt>
-              <dd className="mt-xs text-body-medium text-ink">{siteConfig.location}</dd>
-            </div>
-            {siteConfig.phone && (
-              <div>
-                <dt className="text-label-sm text-ink-muted">Phone</dt>
-                <dd className="mt-xs text-body-medium text-ink">{siteConfig.phone}</dd>
-              </div>
-            )}
-            {siteConfig.email && (
-              <div>
-                <dt className="text-label-sm text-ink-muted">Email</dt>
-                <dd className="mt-xs text-body-medium text-ink">{siteConfig.email}</dd>
-              </div>
-            )}
-            {!siteConfig.phone && !siteConfig.email && (
-              <p className="text-body-md text-ink-muted">
-                Direct farm office phone and email are provided during customer onboarding.
-              </p>
-            )}
-          </dl>
-        </Panel>
-
-        <Panel title="Account & ordering guidance">
-          <ul className="flex list-disc flex-col gap-sm pl-lg text-body-md text-ink-muted">
-            <li>Keep your phone number and delivery address current in My Account.</li>
-            <li>Check Notifications for approval updates and farm announcements.</li>
-            <li>Online product ordering, invoicing, and delivery tracking will be activated in upcoming phases.</li>
-          </ul>
-        </Panel>
+    <div className="flex flex-col gap-lg">
+      <PageHeader title="Help and support" description={`${siteConfig.farmName}, ${siteConfig.location}`} />
+      <Panel title="Farm office and contact">
+        <CustomerContactBlock />
+      </Panel>
+      <div className="flex flex-col gap-sm">
+        <h2 className="text-section-title font-bold text-ink">Frequently asked questions</h2>
+        <CustomerFaq />
       </div>
-    </>
+    </div>
   );
 }

@@ -73,12 +73,33 @@ describe('Customer Portal (Phase 4A)', () => {
     });
 
     renderWithProviders(<HomePage />);
-    expect(screen.getByRole('heading', { name: 'Welcome, Derrick Muriithi' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /shop products/i })).toHaveAttribute('href', '/home/products');
+    expect(screen.getByRole('heading', { name: 'Welcome, Derrick' })).toBeInTheDocument();
+    expect(screen.getByText('Ziwani Poultry Farm, Meru, Kenya')).toBeInTheDocument();
     expect(await screen.findByText('ZWN-20261215-ABC123')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /shop products/i })).toHaveAttribute('href', '/home/products');
     expect(screen.getByText(/Needs your attention/i)).toBeInTheDocument();
     expect(screen.getByText('KSh 450')).toBeInTheDocument();
     expect(screen.queryByText(/loyalty|rewards|points/i)).not.toBeInTheDocument();
+  });
+
+  it('shows only the empty-state Shop products button when there are no active orders', async () => {
+    useAuthMock.mockReturnValue({ user: sampleCustomer, setAuthUser: vi.fn() });
+    vi.spyOn(ordersService, 'listMine').mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 10 });
+
+    renderWithProviders(<HomePage />);
+    expect(await screen.findByText('No active orders')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /shop products/i })).toHaveLength(1);
+  });
+
+  it('preserves stored casing on the first word of the customer name', async () => {
+    useAuthMock.mockReturnValue({
+      user: { ...sampleCustomer, fullName: 'derrick muriithi' },
+      setAuthUser: vi.fn(),
+    });
+    vi.spyOn(ordersService, 'listMine').mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 10 });
+
+    renderWithProviders(<HomePage />);
+    expect(await screen.findByRole('heading', { name: 'Welcome, derrick' })).toBeInTheDocument();
   });
 
   it('shows order error and retry on HomePage, then renders empty state after retry', async () => {

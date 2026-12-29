@@ -9,5 +9,6 @@ export const siteConfig = {
   mpesaAccountName:
     (import.meta.env.VITE_MPESA_ACCOUNT_NAME as string | undefined) || 'Ziwani Poultry Farm',
   phone: (import.meta.env.VITE_CONTACT_PHONE as string | undefined) || '0728 097 596',
+  phoneConfigured: Boolean((import.meta.env.VITE_CONTACT_PHONE as string | undefined)?.trim()),
   email: (import.meta.env.VITE_CONTACT_EMAIL as string | undefined) || '[FARM EMAIL PLACEHOLDER]',
 } as const;

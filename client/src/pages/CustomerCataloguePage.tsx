@@ -6,8 +6,8 @@ import {
   type ProductCategory,
 } from '@ziwani/shared';
 import { Search, ShoppingCart } from 'lucide-react';
-import { useMemo, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Button, EmptyState, Panel, StatusDot, useToast } from '../components';
 import { CatalogueImage } from '../features/catalogue/CatalogueImage';
 import { QuantityStepper } from '../features/catalogue/QuantityStepper';
@@ -23,7 +23,13 @@ const CATEGORY_CHIPS: { value: ProductCategory | ''; label: string }[] = [
 export function CustomerCataloguePage() {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [search, setSearch] = useState('');
+  const [searchParams] = useSearchParams();
+  const urlSearch = searchParams.get('search') ?? '';
+  const [search, setSearch] = useState(urlSearch);
+
+  useEffect(() => {
+    setSearch(urlSearch);
+  }, [urlSearch]);
   const [category, setCategory] = useState<ProductCategory | ''>('');
   const [quantities, setQuantities] = useState<Record<number, number>>({});
   const [cartError, setCartError] = useState<string | null>(null);

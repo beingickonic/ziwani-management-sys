@@ -20,10 +20,10 @@ describe('role-aware navigation', () => {
     expect(labels('CUSTOMER')).toEqual([
       'Home',
       'Products',
-      'My Orders',
+      'My orders',
       'Notifications',
-      'My Account',
-      'Help & Support',
+      'My account',
+      'Help and support',
     ]);
     expect(labels('CUSTOMER')).not.toContain('Deliveries');
     expect(labels('DRIVER')).toEqual(['My deliveries']);

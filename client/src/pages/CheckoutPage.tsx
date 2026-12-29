@@ -28,7 +28,7 @@ export function CheckoutPage() {
 
   const [fulfilmentMethod, setFulfilmentMethod] = useState<FulfilmentMethod>('FARM_DELIVERY');
   const [deliveryZoneId, setDeliveryZoneId] = useState<string>('');
-  const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [deliveryAddress, setDeliveryAddress] = useState(user?.address ?? '');
   const [deliveryPhone, setDeliveryPhone] = useState(user?.phone ?? '');
   const [notes, setNotes] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -52,6 +52,12 @@ export function CheckoutPage() {
       setFulfilmentMethod('FARM_COLLECTION');
     }
   }, [zonesQuery.isSuccess, zonesQuery.data]);
+
+  useEffect(() => {
+    if (user?.address) {
+      setDeliveryAddress((prev) => (prev.trim() === '' ? user.address ?? '' : prev));
+    }
+  }, [user?.address]);
 
   const placeOrder = useMutation({
     mutationFn: ordersService.checkout,
