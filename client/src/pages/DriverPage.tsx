@@ -575,7 +575,7 @@ export function DriverPage() {
 
       <nav
         aria-label="Driver navigation"
-        className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface px-md py-xs"
+        className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface px-md py-xs lg:left-sidebar-width"
       >
         <div className="mx-auto grid max-w-lg grid-cols-2 gap-sm">
           <button

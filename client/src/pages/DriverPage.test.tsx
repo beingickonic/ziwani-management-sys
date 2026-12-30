@@ -393,4 +393,19 @@ describe('DriverPage and /driver access', () => {
       }),
     );
   });
+
+  it('offsets the driver bottom tab bar past the desktop sidebar so Sign out is not overlapped', async () => {
+    vi.spyOn(driverService, 'listDeliveries').mockResolvedValueOnce([]);
+
+    render(
+      <MemoryRouter>
+        <DriverPage />
+      </MemoryRouter>,
+    );
+
+    const nav = await screen.findByRole('navigation', { name: 'Driver navigation' });
+    expect(nav.className).toContain('fixed');
+    expect(nav.className).toContain('bottom-0');
+    expect(nav.className).toContain('lg:left-sidebar-width');
+  });
 });
