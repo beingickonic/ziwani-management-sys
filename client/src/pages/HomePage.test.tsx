@@ -46,7 +46,7 @@ beforeEach(() => {
 });
 
 describe('Customer Portal (Phase 4A)', () => {
-  it('renders personalized HomePage with Shop products CTA, active orders, attention banner, and farm contact', async () => {
+  it('renders personalized HomePage with View orders link, active orders, attention banner, and farm contact', async () => {
     useAuthMock.mockReturnValue({ user: sampleCustomer, setAuthUser: vi.fn() });
     vi.spyOn(ordersService, 'listMine').mockResolvedValue({
       items: [
@@ -106,7 +106,7 @@ describe('Customer Portal (Phase 4A)', () => {
     expect(await screen.findByRole('heading', { name: 'Hello, derrick' })).toBeInTheDocument();
   });
 
-  it('shows order error and retry on HomePage, then renders empty state after retry', async () => {
+  it('shows order error and retry on HomePage, then clears the error alert after retry', async () => {
     useAuthMock.mockReturnValue({ user: sampleCustomer, setAuthUser: vi.fn() });
     const spy = vi
       .spyOn(ordersService, 'listMine')

@@ -89,6 +89,33 @@ Use Chrome on your phone, or desktop DevTools device mode at 360 and 390 wide.
 - [ ] Dialogs (Confirm delivery, Could not deliver) fit on screen and can be closed.
 - [ ] Text is readable without zooming and nothing is cut off.
 
+## 11. Customer home (shop-first) checklist
+Test as a signed-in **CUSTOMER** account on a phone or Chrome DevTools device mode at **360px**, **390px**, **768px**, and **1440px** wide.
+
+### Responsive layout & navigation
+- [ ] **360px and 390px:** No horizontal scrolling anywhere on `/home`. Product grid shows **2 columns**. Category chips (when multiple categories exist) scroll horizontally inside the chip row without widening the page.
+- [ ] **360px and 390px:** Fixed bottom tab bar (`Home`, `Shop`, `Orders`, `Account`) is visible with safe-area padding at the bottom.
+- [ ] **360px and 390px:** When the cart has at least 1 item, the **mobile cart bar** sits cleanly **above** the bottom tab bar with item count, total in `KSh`, and `View cart`. Scrolling to the bottom reveals the footer without anything hidden behind either bar.
+- [ ] **360px and 390px:** When the cart is empty, the mobile cart bar is **hidden**.
+- [ ] **768px (tablet):** No horizontal scrolling. Product grid shows **3 columns**.
+- [ ] **1440px (desktop):** Desktop sidebar is visible, bottom tab bar and mobile cart bar are **hidden**, and product grid shows **4 columns**. Top-bar cart badge shows the item count.
+
+### Content, actions & states
+- [ ] Greeting reads `Hello, <first name>` (preserving stored casing) with subtitle `Ziwani Poultry Farm, Meru, Kenya`.
+- [ ] With **no orders:** `View orders`, the `Active orders` strip, and `Order again` are hidden; `How ordering works` appears collapsed.
+- [ ] With **active orders:** Up to 2 bordered rows show order number, order/payment status (dot + text), `KSh` total, and `Report payment` (unpaid manual M-Pesa) or `View order`. With 2+ active orders, `View all orders` appears.
+- [ ] Product cards show `4:3` lazy-loaded images (or a category-label fallback with no broken icon), **no text laid over photos**, price as `KSh <amount> per <unit>`, `Out of stock` only when unavailable, and aligned `Add to cart` buttons (`>= 44px` tall).
+- [ ] Tapping `Add to cart` twice quickly sends only one update, briefly displays `Added`, and updates both the top-bar badge and mobile cart bar with the server total (never `NaN`, `undefined`, `[object Object]`, or `KSh 0`).
+- [ ] No stock quantities, reservation counts, or cost prices appear anywhere on the page.
+- [ ] `Where we deliver` starts collapsed on all widths; expanding it shows only active fee-bearing zones with `Boda to your door` or `Parcel to a stage` plus the farm pickup line.
+- [ ] One-line footer shows working `tel:`, `mailto:`, and `Help and support` links (WhatsApp appears only when a valid farm phone is explicitly configured).
+
+### Slow start, errors & installability
+- [ ] Throttling network past **3 seconds** shows `Waking up the server, one moment`, retries once automatically, and clears the message when loaded.
+- [ ] If a single section fails (e.g. catalogue), it shows its own error and `Try again` button while the other sections still render.
+- [ ] Manifest (`/manifest.webmanifest`) loads with `Content-Type: application/manifest+json`, theme colour `#1F4D3A`, paper background `#F6F4EE`, and valid `192`/`512`/maskable icons (no broken icon in browser DevTools Application tab).
+- [ ] Getting a `401` on an active session redirects once to `/login` with `Your session ended. Sign in again.` (no redirect loop). Failed login or intentional sign-out does **not** show that message.
+
 ## Record the result
 Date: ____________  Tester: ____________  Build/commit: ____________
 
