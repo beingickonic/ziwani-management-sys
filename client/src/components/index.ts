@@ -10,6 +10,7 @@ export * from './Modal';
 export * from './PageHeader';
 export * from './Panel';
 export * from './SelectField';
+export * from './Skeleton';
 export * from './StatusDot';
 export * from './TextField';
 export * from './Toast';

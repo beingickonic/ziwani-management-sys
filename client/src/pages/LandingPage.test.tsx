@@ -29,7 +29,7 @@ function renderLanding(initialPath = '/') {
 
 describe('LandingPage & Brand Assets', () => {
   beforeEach(() => {
-    useAuthMock.mockReturnValue({ user: null });
+    useAuthMock.mockReturnValue({ user: null, consumeSessionEndedMessage: () => null });
   });
 
   it('renders every landing page section and the four How ordering works steps without Who uses it', () => {

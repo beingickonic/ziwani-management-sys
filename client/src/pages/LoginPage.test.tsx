@@ -8,7 +8,9 @@ import { LoginPage } from './LoginPage';
 import { RegisterPage } from './RegisterPage';
 
 const signIn = vi.fn();
-vi.mock('../features/auth/AuthContext', () => ({ useAuth: () => ({ signIn }) }));
+vi.mock('../features/auth/AuthContext', () => ({
+  useAuth: () => ({ signIn, consumeSessionEndedMessage: () => null }),
+}));
 vi.mock('../services/auth', () => ({
   authService: {
     register: vi.fn(),

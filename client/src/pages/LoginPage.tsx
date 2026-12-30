@@ -92,7 +92,7 @@ function mapLoginError(err: unknown): MappedAuthError {
 }
 
 export function LoginPage() {
-  const { signIn } = useAuth();
+  const { signIn, consumeSessionEndedMessage } = useAuth();
   const navigate = useNavigate();
   const emailId = useId();
   const emailErrId = useId();
@@ -100,6 +100,7 @@ export function LoginPage() {
   const passwordErrId = useId();
 
   const [authError, setAuthError] = useState<MappedAuthError | null>(null);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [capsLockOn, setCapsLockOn] = useState(false);
   const [lockedUntilMs, setLockedUntilMs] = useState<number | null>(null);
@@ -118,7 +119,9 @@ export function LoginPage() {
 
   useEffect(() => {
     document.title = 'Sign in, Ziwani Management';
-  }, []);
+    const msg = consumeSessionEndedMessage();
+    if (msg) setSessionNotice(msg);
+  }, [consumeSessionEndedMessage]);
 
   useEffect(() => {
     if (!lockedUntilMs) return;
@@ -145,6 +148,7 @@ export function LoginPage() {
     if (submittingRef.current || isLocked) return;
     submittingRef.current = true;
     setAuthError(null);
+    setSessionNotice(null);
     try {
       const user = await signIn(values);
       navigate(ROLE_HOME[user.role], { replace: true });
@@ -300,6 +304,10 @@ export function LoginPage() {
             </p>
           ) : null}
         </div>
+
+        {sessionNotice && !authError ? (
+          <AuthAlert title="Session ended" message={sessionNotice} />
+        ) : null}
 
         {authError ? (
           <AuthAlert

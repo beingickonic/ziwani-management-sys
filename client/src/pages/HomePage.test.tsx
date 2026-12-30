@@ -31,7 +31,7 @@ const sampleCustomer: AuthUser = {
 };
 
 function renderWithProviders(ui: React.ReactNode) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter>
@@ -107,15 +107,18 @@ describe('Customer Portal (Phase 4A)', () => {
     const spy = vi
       .spyOn(ordersService, 'listMine')
       .mockRejectedValueOnce(new Error('Network error'))
+      .mockRejectedValueOnce(new Error('Network error'))
       .mockResolvedValueOnce({ items: [], total: 0, page: 1, pageSize: 10 });
 
     renderWithProviders(<HomePage />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your orders.');
+    const ordersErr = await screen.findByText('Could not load your orders.');
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    const retryBtn = ordersErr.parentElement?.querySelector('button');
+    expect(retryBtn).not.toBeNull();
+    await user.click(retryBtn!);
     expect(await screen.findByText('No active orders')).toBeInTheDocument();
-    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy).toHaveBeenCalledTimes(3);
   });
 
   it('updates customer profile and password via CustomerAccountPage', async () => {

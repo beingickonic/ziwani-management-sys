@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link } from 'react-router-dom';
 import { z } from 'zod';
-import { Button, EmptyState, PageHeader, Panel, StatusDot, TextField, useToast } from '../components';
+import { Button, EmptyState, PageHeader, Panel, Skeleton, StatusDot, TextField, useToast } from '../components';
 import { useAuth } from '../features/auth/AuthContext';
 
 function firstNameOf(fullName: string): string {
@@ -30,6 +30,7 @@ import { CustomerFaq } from '../features/customer/CustomerFaq';
 import { ApiError } from '../lib/api';
 import { formatDate } from '../lib/format';
 import { siteConfig } from '../lib/siteConfig';
+import { useSlowStart } from '../lib/useSlowStart';
 import { authService } from '../services/auth';
 import { cartService, mapCartError } from '../services/cart';
 import { catalogueService } from '../services/catalogue';
@@ -74,17 +75,24 @@ export function HomePage() {
   const ordersQuery = useQuery({
     queryKey: ['customer-orders', 'home'],
     queryFn: () => ordersService.listMine({ page: 1, pageSize: 10 }),
+    retry: 1,
   });
 
   const catalogueQuery = useQuery({
     queryKey: ['customer-catalogue', 'home-popular'],
     queryFn: () => catalogueService.list(),
+    retry: 1,
   });
 
   const zonesQuery = useQuery({
     queryKey: ['customer-delivery-zones'],
     queryFn: ordersService.listDeliveryZones,
+    retry: 1,
   });
+
+  const showSlowStart = useSlowStart(
+    ordersQuery.isPending || catalogueQuery.isPending || zonesQuery.isPending,
+  );
 
   const addMutation = useMutation({
     mutationFn: ({ productId, quantityUnits }: { productId: number; quantityUnits: number }) =>
@@ -189,6 +197,15 @@ export function HomePage() {
         </div>
       </div>
 
+      {showSlowStart ? (
+        <div
+          role="status"
+          className="rounded-panel border border-border bg-surface-subtle px-md py-sm text-body-sm text-ink-muted"
+        >
+          Waking up the server, one moment
+        </div>
+      ) : null}
+
       {missingAddress ? (
         <div className="flex flex-wrap items-center justify-between gap-sm rounded-panel border border-border bg-white p-md">
           <div className="flex items-center gap-sm text-body-md text-ink">
@@ -232,9 +249,16 @@ export function HomePage() {
         flush
       >
         {ordersQuery.isLoading ? (
-          <p className="p-lg text-body-md text-ink-muted" role="status">
-            Loading your orders...
-          </p>
+          <div className="flex flex-col gap-sm p-lg" role="status" aria-label="Loading your orders">
+            <div className="flex items-center justify-between gap-md">
+              <div className="flex flex-1 flex-col gap-xs">
+                <Skeleton className="h-5 w-36" />
+                <Skeleton className="h-4 w-24" />
+                <Skeleton className="h-4 w-52" />
+              </div>
+              <Skeleton className="h-11 w-28 shrink-0" />
+            </div>
+          </div>
         ) : ordersQuery.isError ? (
           <div className="flex flex-col items-start gap-sm p-lg">
             <p role="alert" className="text-body-md text-brick-text">
@@ -359,7 +383,38 @@ export function HomePage() {
         </Panel>
       ) : null}
 
-      {popularProducts.length > 0 ? (
+      {catalogueQuery.isLoading ? (
+        <Panel title="Popular products">
+          <div
+            className="grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-4"
+            role="status"
+            aria-label="Loading products"
+          >
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="flex flex-col gap-sm rounded-control border border-border bg-paper p-md">
+                <Skeleton className="aspect-[4/3] w-full" />
+                <Skeleton className="h-5 w-3/4" />
+                <Skeleton className="h-4 w-1/2" />
+                <div className="mt-auto flex flex-col gap-xs pt-xs">
+                  <Skeleton className="h-11 w-28" />
+                  <Skeleton className="h-11 w-full" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </Panel>
+      ) : catalogueQuery.isError ? (
+        <Panel title="Popular products">
+          <div className="flex flex-col items-start gap-sm">
+            <p role="alert" className="text-body-md text-brick-text">
+              Could not load products right now.
+            </p>
+            <Button variant="secondary" onClick={() => void catalogueQuery.refetch()}>
+              Try again
+            </Button>
+          </div>
+        </Panel>
+      ) : popularProducts.length > 0 ? (
         <Panel
           title="Popular products"
           action={
