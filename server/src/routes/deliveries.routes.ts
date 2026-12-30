@@ -108,7 +108,7 @@ deliveriesRouter.post(
 
 deliveriesRouter.post(
   '/:id/hand-to-carrier',
-  requireRole('ADMIN', 'MANAGER', 'DISPATCHER'),
+  requireRole('ADMIN', 'MANAGER', 'DISPATCHER', 'DRIVER'),
   asyncHandler(async (req, res) => {
     const id = idParam.parse(req.params.id);
     const input = handToCarrierSchema.parse(req.body);

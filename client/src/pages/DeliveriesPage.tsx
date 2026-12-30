@@ -158,7 +158,12 @@ export function DeliveriesPage() {
         );
       }
     } else {
-      if (['PENDING', 'PROBLEM'].includes(d.status)) {
+      if (['PENDING', 'ASSIGNED', 'PROBLEM'].includes(d.status)) {
+        actions.push(
+          <Button key="assign" variant="secondary" onClick={() => setAssignTarget(d)}>
+            {d.driverId ? 'Reassign driver' : 'Assign driver'}
+          </Button>,
+        );
         actions.push(
           <Button key="hand" onClick={() => setCarrierTarget(d)}>
             Hand to carrier
@@ -453,39 +458,54 @@ function AssignRiderModal({
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  const isParcel = delivery?.deliveryMode === 'PARCEL';
+
   useEffect(() => {
     if (!delivery) return;
-    setMode(delivery.riderName && !delivery.driverId ? 'OUTSIDE' : 'DRIVER');
+    setMode(!isParcel && delivery.riderName && !delivery.driverId ? 'OUTSIDE' : 'DRIVER');
     setDriverId(delivery.driverId ? String(delivery.driverId) : drivers[0] ? String(drivers[0].id) : '');
     setRiderName(delivery.riderName ?? '');
     setRiderPhone(delivery.riderPhone ?? '');
     setNote(delivery.dispatcherNote ?? '');
     setError(null);
-  }, [delivery, drivers]);
+  }, [delivery, drivers, isParcel]);
 
   const mutation = useMutation({
     mutationFn: () => {
+      const effectiveMode = isParcel ? 'DRIVER' : mode;
       const payload =
-        mode === 'DRIVER'
+        effectiveMode === 'DRIVER'
           ? { driverId: driverId ? Number(driverId) : undefined, dispatcherNote: note.trim() || null }
           : { riderName: riderName.trim(), riderPhone: riderPhone.trim(), dispatcherNote: note.trim() || null };
       const parsed = assignDeliverySchema.safeParse(payload);
       if (!parsed.success) {
-        throw new Error(parsed.error.issues[0]?.message ?? 'Invalid rider details.');
+        throw new Error(parsed.error.issues[0]?.message ?? (isParcel ? 'Invalid driver details.' : 'Invalid rider details.'));
       }
       return deliveriesService.assign(delivery!.id, parsed.data);
     },
     onSuccess: async (d) => {
-      toast.show(`Rider assigned to ${d.orderNumber}`);
+      toast.show(`${isParcel ? 'Driver' : 'Rider'} assigned to ${d.orderNumber}`);
       await onSaved();
     },
     onError: (err) => {
-      setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Could not assign rider.');
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : isParcel
+              ? 'Could not assign driver.'
+              : 'Could not assign rider.',
+      );
     },
   });
 
   return (
-    <Modal open={Boolean(delivery)} onClose={onClose} title={`Assign rider · ${delivery?.orderNumber ?? ''}`}>
+    <Modal
+      open={Boolean(delivery)}
+      onClose={onClose}
+      title={`${isParcel ? 'Assign driver' : 'Assign rider'} · ${delivery?.orderNumber ?? ''}`}
+    >
       <form
         noValidate
         onSubmit={(e: FormEvent) => {
@@ -495,24 +515,26 @@ function AssignRiderModal({
         }}
         className="flex flex-col gap-md"
       >
-        <div className="flex gap-sm">
-          <Button
-            type="button"
-            variant={mode === 'DRIVER' ? 'primary' : 'secondary'}
-            onClick={() => setMode('DRIVER')}
-          >
-            Farm driver
-          </Button>
-          <Button
-            type="button"
-            variant={mode === 'OUTSIDE' ? 'primary' : 'secondary'}
-            onClick={() => setMode('OUTSIDE')}
-          >
-            Outside rider
-          </Button>
-        </div>
+        {!isParcel ? (
+          <div className="flex gap-sm">
+            <Button
+              type="button"
+              variant={mode === 'DRIVER' ? 'primary' : 'secondary'}
+              onClick={() => setMode('DRIVER')}
+            >
+              Farm driver
+            </Button>
+            <Button
+              type="button"
+              variant={mode === 'OUTSIDE' ? 'primary' : 'secondary'}
+              onClick={() => setMode('OUTSIDE')}
+            >
+              Outside rider
+            </Button>
+          </div>
+        ) : null}
 
-        {mode === 'DRIVER' ? (
+        {isParcel || mode === 'DRIVER' ? (
           <SelectField
             label="Active driver"
             value={driverId}
@@ -559,7 +581,7 @@ function AssignRiderModal({
             Cancel
           </Button>
           <Button type="submit" disabled={mutation.isPending}>
-            {mutation.isPending ? 'Saving...' : 'Assign rider'}
+            {mutation.isPending ? 'Saving...' : isParcel ? 'Assign driver' : 'Assign rider'}
           </Button>
         </div>
       </form>

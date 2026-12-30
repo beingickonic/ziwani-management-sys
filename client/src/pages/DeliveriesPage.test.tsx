@@ -243,4 +243,24 @@ describe('DeliveriesPage (Phase 6A Step 3)', () => {
     await user.click(screen.getByRole('tab', { name: 'Problems' }));
     expect(await screen.findByText('No delivery problems right now')).toBeInTheDocument();
   });
+
+  it('shows Assign driver and Hand to carrier on PARCEL deliveries and hides Outside rider option', async () => {
+    vi.spyOn(deliveriesService, 'list').mockResolvedValue({
+      items: [parcelItem],
+      total: 1,
+      page: 1,
+      pageSize: 50,
+    });
+    const user = userEvent.setup({ delay: null });
+
+    renderDeliveries('DISPATCHER');
+    expect((await screen.findAllByText('ZWN-PARCEL-02')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole('button', { name: 'Assign driver' }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole('button', { name: 'Hand to carrier' }).length).toBeGreaterThanOrEqual(1);
+
+    await user.click(screen.getAllByRole('button', { name: 'Assign driver' })[0]!);
+    expect(await screen.findByText('Assign driver · ZWN-PARCEL-02')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Outside rider' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Active driver')).toBeInTheDocument();
+  });
 });

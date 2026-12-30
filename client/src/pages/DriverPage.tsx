@@ -73,6 +73,11 @@ export function DriverPage() {
   const [failReason, setFailReason] = useState<DeliveryFailureReason>(DELIVERY_FAILURE_REASONS[0]);
   const [failNote, setFailNote] = useState('');
   const [failError, setFailError] = useState<string | null>(null);
+  const [carrierTarget, setCarrierTarget] = useState<DriverDeliveryItem | null>(null);
+  const [carrierName, setCarrierName] = useState('');
+  const [parcelReference, setParcelReference] = useState('');
+  const [stageName, setStageName] = useState('');
+  const [carrierError, setCarrierError] = useState<string | null>(null);
 
   const inFlightRef = useRef<Set<number>>(new Set());
 
@@ -132,7 +137,11 @@ export function DriverPage() {
     return deliveries
       .filter((d) => {
         const isCompletedOrFailed =
-          d.status === 'DELIVERED' || d.status === 'COLLECTED' || d.status === 'PROBLEM' || d.attemptCount > 0;
+          d.status === 'DELIVERED' ||
+          d.status === 'COLLECTED' ||
+          d.status === 'HANDED_TO_CARRIER' ||
+          d.status === 'PROBLEM' ||
+          d.attemptCount > 0;
         if (!isCompletedOrFailed) return false;
         const ts = new Date(d.completedAt ?? d.deliveredAt ?? d.dispatchedAt ?? d.createdAt).getTime();
         return Number.isFinite(ts) ? ts >= cutoff : true;
@@ -232,6 +241,57 @@ export function DriverPage() {
     }
   }
 
+  function openCarrierModal(delivery: DriverDeliveryItem) {
+    setCarrierTarget(delivery);
+    setCarrierName('');
+    setParcelReference('');
+    setStageName(delivery.zoneName ?? '');
+    setCarrierError(null);
+  }
+
+  async function handleCarrierSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!carrierTarget) return;
+    if (inFlightRef.current.has(carrierTarget.id)) return;
+
+    const trimmedCarrier = carrierName.trim();
+    const trimmedRef = parcelReference.trim();
+    const trimmedStage = stageName.trim();
+    if (!trimmedCarrier || !trimmedRef || !trimmedStage) {
+      setCarrierError('Enter the carrier or vehicle, receipt reference, and stage.');
+      return;
+    }
+
+    inFlightRef.current.add(carrierTarget.id);
+    setPendingIds((prev) => ({ ...prev, [carrierTarget.id]: true }));
+    setCarrierError(null);
+
+    try {
+      await driverService.handToCarrier(carrierTarget.id, {
+        carrierName: trimmedCarrier,
+        parcelReference: trimmedRef,
+        stageName: trimmedStage,
+      });
+      setCarrierTarget(null);
+      await loadDeliveries(false);
+    } catch (err) {
+      const mapped = mapActionError(err);
+      setCarrierError(mapped.message);
+      if (mapped.shouldRefresh) {
+        setCarrierTarget(null);
+        setActionBanner(mapped.message);
+        await loadDeliveries(false);
+      }
+    } finally {
+      inFlightRef.current.delete(carrierTarget.id);
+      setPendingIds((prev) => {
+        const next = { ...prev };
+        delete next[carrierTarget.id];
+        return next;
+      });
+    }
+  }
+
   return (
     <div className="mx-auto flex w-full max-w-lg flex-col gap-md pb-24">
       <header className="flex items-center justify-between gap-sm">
@@ -240,7 +300,7 @@ export function DriverPage() {
             {tab === 'ACTIVE' ? 'My deliveries' : 'History'}
           </h1>
           <p className="text-body-sm text-ink-muted">
-            {tab === 'ACTIVE' ? 'Assigned Boda deliveries' : 'Completed and failed in the last 30 days'}
+            {tab === 'ACTIVE' ? 'Assigned deliveries' : 'Completed and failed in the last 30 days'}
           </p>
         </div>
         <Button
@@ -390,7 +450,35 @@ export function DriverPage() {
                     </div>
                   ) : null}
 
-                  {d.status === 'ASSIGNED' ? (
+                  {d.deliveryMode === 'PARCEL' ? (
+                    d.status === 'ASSIGNED' || d.status === 'PROBLEM' ? (
+                      <div className="flex flex-col gap-xs pt-xs">
+                        <Button
+                          type="button"
+                          className="min-h-[48px] w-full"
+                          disabled={isPending}
+                          onClick={() => openCarrierModal(d)}
+                        >
+                          Hand to carrier
+                        </Button>
+                        {d.status === 'ASSIGNED' ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            className="min-h-[48px] w-full"
+                            disabled={isPending}
+                            onClick={() => openFailModal(d)}
+                          >
+                            Could not deliver
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <p className="text-body-sm text-ink-muted">
+                        Waiting for dispatcher update.
+                      </p>
+                    )
+                  ) : d.status === 'ASSIGNED' ? (
                     <div className="flex flex-col gap-xs pt-xs">
                       <Button
                         type="button"
@@ -447,7 +535,8 @@ export function DriverPage() {
       ) : (
         <ul className="flex flex-col gap-sm">
           {historyDeliveries.map((d) => {
-            const isCompleted = d.status === 'DELIVERED' || d.status === 'COLLECTED';
+            const isCompleted =
+              d.status === 'DELIVERED' || d.status === 'COLLECTED' || d.status === 'HANDED_TO_CARRIER';
             const dateIso = d.completedAt ?? d.deliveredAt ?? d.dispatchedAt ?? d.createdAt;
             return (
               <li
@@ -460,13 +549,15 @@ export function DriverPage() {
                     <p className="text-label-sm text-ink-muted">{formatDateTime(dateIso)}</p>
                   </div>
                   <StatusDot
-                    tone={isCompleted ? 'green' : 'brick'}
+                    tone={d.status === 'HANDED_TO_CARRIER' ? 'amber' : isCompleted ? 'green' : 'brick'}
                     label={
                       d.status === 'DELIVERED'
                         ? 'Delivered'
                         : d.status === 'COLLECTED'
                           ? 'Collected'
-                          : 'Failed'
+                          : d.status === 'HANDED_TO_CARRIER'
+                            ? 'Handed to carrier'
+                            : 'Failed'
                     }
                   />
                 </div>
@@ -614,6 +705,85 @@ export function DriverPage() {
                 className="min-h-[48px] w-full"
                 disabled={Boolean(pendingIds[failTarget.id])}
                 onClick={() => setFailTarget(null)}
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={Boolean(carrierTarget)}
+        title="Hand to carrier"
+        onClose={() => {
+          if (carrierTarget && pendingIds[carrierTarget.id]) return;
+          setCarrierTarget(null);
+        }}
+      >
+        {carrierTarget ? (
+          <form onSubmit={handleCarrierSubmit} className="flex flex-col gap-md">
+            <p className="text-body-sm text-ink-muted">
+              Order {carrierTarget.orderNumber} — {carrierTarget.customerName}
+            </p>
+            <div>
+              <label htmlFor="driver-carrier-name" className="mb-xs block text-label-md font-medium text-ink">
+                Carrier or vehicle
+              </label>
+              <input
+                id="driver-carrier-name"
+                type="text"
+                value={carrierName}
+                onChange={(e) => setCarrierName(e.target.value)}
+                placeholder="e.g. Meru Shuttle KCA 123A"
+                className="min-h-[44px] w-full rounded-sm border border-border bg-surface px-sm text-body-sm text-ink"
+              />
+            </div>
+            <div>
+              <label htmlFor="driver-parcel-ref" className="mb-xs block text-label-md font-medium text-ink">
+                Parcel or receipt reference
+              </label>
+              <input
+                id="driver-parcel-ref"
+                type="text"
+                value={parcelReference}
+                onChange={(e) => setParcelReference(e.target.value)}
+                placeholder="e.g. MS-4821"
+                className="min-h-[44px] w-full rounded-sm border border-border bg-surface px-sm text-body-sm text-ink"
+              />
+            </div>
+            <div>
+              <label htmlFor="driver-stage-name" className="mb-xs block text-label-md font-medium text-ink">
+                Stage
+              </label>
+              <input
+                id="driver-stage-name"
+                type="text"
+                value={stageName}
+                onChange={(e) => setStageName(e.target.value)}
+                placeholder="e.g. Chuka Stage"
+                className="min-h-[44px] w-full rounded-sm border border-border bg-surface px-sm text-body-sm text-ink"
+              />
+            </div>
+            {carrierError ? (
+              <p role="alert" className="text-body-sm text-brick-text">
+                {carrierError}
+              </p>
+            ) : null}
+            <div className="flex flex-col gap-xs">
+              <Button
+                type="submit"
+                className="min-h-[48px] w-full"
+                disabled={Boolean(pendingIds[carrierTarget.id])}
+              >
+                {pendingIds[carrierTarget.id] ? 'Saving…' : 'Confirm handover'}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-[48px] w-full"
+                disabled={Boolean(pendingIds[carrierTarget.id])}
+                onClick={() => setCarrierTarget(null)}
               >
                 Cancel
               </Button>

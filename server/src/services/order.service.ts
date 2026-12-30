@@ -1293,8 +1293,25 @@ export async function transitionOrderStatusInTx(
         });
       }
     } else if (input.deliveryNote || input.toStatus === 'DISPATCHED' || input.toStatus === 'DELIVERED') {
+      const existingDelivery = await tx.delivery.findUnique({
+        where: { orderId: order.id },
+        select: { status: true, deliveryMode: true },
+      });
+      const effectiveMode =
+        existingDelivery?.deliveryMode ?? (order.deliveryZone?.deliveryMode === 'PARCEL' ? 'PARCEL' : 'BODA');
+      if (
+        input.toStatus === 'DISPATCHED' &&
+        effectiveMode === 'PARCEL' &&
+        existingDelivery?.status !== 'HANDED_TO_CARRIER'
+      ) {
+        throw conflict('Hand the parcel to a carrier on the Deliveries page before marking it dispatched.');
+      }
       const deliveryStatus =
-        input.toStatus === 'DELIVERED' ? 'DELIVERED' : input.toStatus === 'DISPATCHED' ? 'ON_ROUTE' : undefined;
+        input.toStatus === 'DELIVERED'
+          ? 'DELIVERED'
+          : input.toStatus === 'DISPATCHED' && effectiveMode !== 'PARCEL'
+            ? 'ON_ROUTE'
+            : undefined;
       await tx.delivery.upsert({
         where: { orderId: order.id },
         create: {

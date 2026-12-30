@@ -350,4 +350,47 @@ describe('DriverPage and /driver access', () => {
     expect(screen.queryByText('ORD-OLD')).not.toBeInTheDocument();
     expect(screen.queryByText(/254/)).not.toBeInTheDocument();
   });
+
+  it('for assigned PARCEL delivery hides Start delivery and Mark delivered and submits Hand to carrier', async () => {
+    vi.spyOn(driverService, 'listDeliveries').mockResolvedValue([
+      makeDelivery({
+        id: 30,
+        orderNumber: 'ORD-PARCEL-30',
+        deliveryMode: 'PARCEL',
+        status: 'ASSIGNED',
+        zoneName: 'Chuka',
+      }),
+    ]);
+    const handSpy = vi
+      .spyOn(driverService, 'handToCarrier')
+      .mockResolvedValueOnce({ delivery: { id: 30, status: 'HANDED_TO_CARRIER' } });
+
+    const user = userEvent.setup({ delay: null });
+    render(
+      <MemoryRouter>
+        <DriverPage />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText('ORD-PARCEL-30');
+    expect(screen.queryByRole('button', { name: 'Start delivery' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mark delivered' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Hand to carrier' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Carrier or vehicle'), 'Meru Shuttle KCA 123A');
+    await user.type(within(dialog).getByLabelText('Parcel or receipt reference'), 'MS-4821');
+    const stageInput = within(dialog).getByLabelText('Stage');
+    await user.clear(stageInput);
+    await user.type(stageInput, 'Chuka Stage');
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm handover' }));
+
+    await waitFor(() =>
+      expect(handSpy).toHaveBeenCalledWith(30, {
+        carrierName: 'Meru Shuttle KCA 123A',
+        parcelReference: 'MS-4821',
+        stageName: 'Chuka Stage',
+      }),
+    );
+  });
 });

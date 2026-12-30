@@ -194,14 +194,18 @@ describe('Phase 6A Step 2 — Dispatch, Drivers & Parcel Confirmation', () => {
     expect(await prisma.delivery.findUnique({ where: { orderId: pickup.id } })).toBeNull();
   });
 
-  it('rejects assign on PARCEL deliveries and requires active DRIVER or valid outside rider', async () => {
+  it('rejects outside riders on PARCEL deliveries and requires active DRIVER or valid outside rider', async () => {
     const { d, driver1, worker, parcelZone, bodaZone, createPaidDeliveryOrder } = await setupDeliveryFixture();
     const parcel = await createPaidDeliveryOrder(parcelZone.id, 'assign-parcel');
     const boda = await createPaidDeliveryOrder(bodaZone.id, 'assign-boda');
 
-    expect((await d.post(`/api/deliveries/${parcel.deliveryId}/assign`).send({ driverId: driver1.user.id })).status).toBe(
-      400,
-    );
+    expect(
+      (
+        await d
+          .post(`/api/deliveries/${parcel.deliveryId}/assign`)
+          .send({ riderName: 'External Rider', riderPhone: '0712345678' })
+      ).status,
+    ).toBe(400);
     expect((await d.post(`/api/deliveries/${boda.deliveryId}/assign`).send({ driverId: worker.user.id })).status).toBe(400);
     expect(
       (
@@ -833,5 +837,141 @@ describe('Phase 6A Step 2 — Dispatch, Drivers & Parcel Confirmation', () => {
 
     const oldItem = listRes.body.deliveries.find((x: { id: number }) => x.id === old.deliveryId);
     expect(oldItem).toBeUndefined();
+  });
+
+  it('blocks marking a PARCEL order DISPATCHED before handing it to a carrier', async () => {
+    const { a, parcelZone, createPaidDeliveryOrder } = await setupDeliveryFixture();
+    const { orderId, deliveryId } = await createPaidDeliveryOrder(parcelZone.id, 'parcel-block-dispatch');
+
+    const res = await a.patch(`/api/orders/${orderId}/status`).send({ toStatus: 'DISPATCHED' });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/hand the parcel to a carrier/i);
+
+    const delivery = await prisma.delivery.findUniqueOrThrow({ where: { id: deliveryId } });
+    expect(delivery.status).toBe('PENDING');
+  });
+
+  it('allows assigning an active DRIVER to PARCEL, rejects outside riders, and rejects driver start/deliver on PARCEL', async () => {
+    const { d, dr1, driver1, parcelZone, createPaidDeliveryOrder } = await setupDeliveryFixture();
+    const { deliveryId } = await createPaidDeliveryOrder(parcelZone.id, 'parcel-assign-driver');
+
+    const outsideRes = await d.post(`/api/deliveries/${deliveryId}/assign`).send({
+      riderName: 'External Rider',
+      riderPhone: '+254700111222',
+    });
+    expect(outsideRes.status).toBe(400);
+
+    const assignRes = await d.post(`/api/deliveries/${deliveryId}/assign`).send({
+      driverId: driver1.user.id,
+      dispatcherNote: 'Take to Chuka stage',
+    });
+    expect(assignRes.status).toBe(200);
+    expect(assignRes.body.delivery.status).toBe('ASSIGNED');
+    expect(assignRes.body.delivery.driverId).toBe(driver1.user.id);
+
+    const startRes = await dr1.post(`/api/deliveries/${deliveryId}/start`).send({});
+    expect(startRes.status).toBe(400);
+
+    const deliverRes = await dr1.post(`/api/deliveries/${deliveryId}/deliver`).send({});
+    expect(deliverRes.status).toBe(400);
+  });
+
+  it('refuses unpaid PARCEL handover for both drivers and dispatchers, and forbids driver paymentOverride', async () => {
+    const { d, dr1, driver1, parcelZone, createPaidDeliveryOrder } = await setupDeliveryFixture();
+    const { deliveryId } = await createPaidDeliveryOrder(parcelZone.id, 'parcel-unpaid', false);
+
+    const assignRes = await d.post(`/api/deliveries/${deliveryId}/assign`).send({ driverId: driver1.user.id });
+    expect(assignRes.status).toBe(200);
+
+    const payload = {
+      carrierName: 'Meru Shuttle',
+      parcelReference: 'MS-UNPAID',
+      stageName: 'Chuka Stage',
+    };
+
+    const dispUnpaid = await d.post(`/api/deliveries/${deliveryId}/hand-to-carrier`).send(payload);
+    expect(dispUnpaid.status).toBe(409);
+
+    const drvUnpaid = await dr1.post(`/api/deliveries/${deliveryId}/hand-to-carrier`).send(payload);
+    expect(drvUnpaid.status).toBe(409);
+
+    const drvOverride = await dr1
+      .post(`/api/deliveries/${deliveryId}/hand-to-carrier`)
+      .send({ ...payload, paymentOverride: true, paymentOverrideReason: 'Trying override' });
+    expect(drvOverride.status).toBe(403);
+  });
+
+  it('lets assigned driver hand PARCEL to carrier, notifies ADMIN/MANAGER without phone numbers, and keeps driver payload free of prices/codes', async () => {
+    const { admin, manager, d, dr1, driver1, parcelZone, createPaidDeliveryOrder } = await setupDeliveryFixture();
+    const { orderId, deliveryId } = await createPaidDeliveryOrder(parcelZone.id, 'parcel-driver-hand');
+
+    await d.post(`/api/deliveries/${deliveryId}/assign`).send({ driverId: driver1.user.id });
+
+    const handRes = await dr1.post(`/api/deliveries/${deliveryId}/hand-to-carrier`).send({
+      carrierName: 'Meru Shuttle KCA 123A',
+      parcelReference: 'MS-4821',
+      stageName: 'Chuka Stage',
+    });
+    expect(handRes.status).toBe(200);
+    expect(handRes.body.delivery.status).toBe('HANDED_TO_CARRIER');
+
+    const ord = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+    expect(ord.status).toBe('DISPATCHED');
+
+    const notes = await prisma.notification.findMany({
+      where: { type: 'PARCEL_HANDED_TO_CARRIER', userId: { in: [admin.user.id, manager.user.id] } },
+    });
+    expect(notes).toHaveLength(2);
+    for (const n of notes) {
+      expect(n.title).not.toMatch(/\+?254\d{7,}|0[17]\d{8}/);
+      expect(n.body).not.toMatch(/\+?254\d{7,}|0[17]\d{8}/);
+    }
+
+    const listRes = await dr1.get('/api/driver/deliveries');
+    expect(listRes.status).toBe(200);
+    const item = listRes.body.deliveries.find((x: { id: number }) => x.id === deliveryId);
+    expect(item).toBeDefined();
+    expect(item.status).toBe('HANDED_TO_CARRIER');
+    expect(item.totalMinor).toBeUndefined();
+    expect(item.subtotalMinor).toBeUndefined();
+    expect(item.paymentStatus).toBeUndefined();
+    expect(item.payments).toBeUndefined();
+    expect(item.items[0].unitPriceMinorSnapshot).toBeUndefined();
+  });
+
+  it('removes previous driver access after reassigning a PARCEL delivery and keeps direct dispatcher handover working', async () => {
+    const { d, dr1, dr2, driver1, driver2, parcelZone, createPaidDeliveryOrder } = await setupDeliveryFixture();
+    const reassigned = await createPaidDeliveryOrder(parcelZone.id, 'parcel-reassign');
+    const direct = await createPaidDeliveryOrder(parcelZone.id, 'parcel-direct');
+
+    await d.post(`/api/deliveries/${reassigned.deliveryId}/assign`).send({ driverId: driver1.user.id });
+    await d.post(`/api/deliveries/${reassigned.deliveryId}/assign`).send({ driverId: driver2.user.id });
+
+    const prevList = await dr1.get('/api/driver/deliveries');
+    expect(prevList.status).toBe(200);
+    expect(prevList.body.deliveries.some((x: { id: number }) => x.id === reassigned.deliveryId)).toBe(false);
+
+    const prevHand = await dr1.post(`/api/deliveries/${reassigned.deliveryId}/hand-to-carrier`).send({
+      carrierName: 'Meru Shuttle',
+      parcelReference: 'MS-OLD',
+      stageName: 'Chuka Stage',
+    });
+    expect(prevHand.status).toBe(404);
+
+    const newHand = await dr2.post(`/api/deliveries/${reassigned.deliveryId}/hand-to-carrier`).send({
+      carrierName: 'Meru Shuttle',
+      parcelReference: 'MS-NEW',
+      stageName: 'Chuka Stage',
+    });
+    expect(newHand.status).toBe(200);
+    expect(newHand.body.delivery.status).toBe('HANDED_TO_CARRIER');
+
+    const directHand = await d.post(`/api/deliveries/${direct.deliveryId}/hand-to-carrier`).send({
+      carrierName: 'Direct Carrier',
+      parcelReference: 'DC-01',
+      stageName: 'Meru Stage',
+    });
+    expect(directHand.status).toBe(200);
+    expect(directHand.body.delivery.status).toBe('HANDED_TO_CARRIER');
   });
 });

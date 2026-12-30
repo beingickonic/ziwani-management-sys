@@ -20,7 +20,7 @@ import {
   type StartDeliveryInput,
 } from '@ziwani/shared';
 import type { Prisma } from '@prisma/client';
-import { badRequest, conflict, notFound } from '../lib/httpError';
+import { badRequest, conflict, forbidden, notFound } from '../lib/httpError';
 import { lockRowById } from '../lib/pgLocks';
 import { prisma } from '../lib/prisma';
 import { summarizeError } from '../lib/redact';
@@ -275,8 +275,8 @@ export async function assignDelivery(
       if (existing.status === 'CANCELLED') {
         throw conflict('This delivery has been cancelled.');
       }
-      if (existing.deliveryMode !== 'BODA') {
-        throw badRequest('Driver assignment is only available for Boda deliveries.');
+      if (existing.deliveryMode === 'PARCEL' && input.driverId === undefined) {
+        throw badRequest('Parcel deliveries can only be assigned to an active driver account.');
       }
       if (!['PENDING', 'ASSIGNED', 'PROBLEM'].includes(existing.status)) {
         throw conflict(`Cannot assign or reassign a delivery in status ${existing.status}.`);
@@ -590,14 +590,20 @@ export async function handToCarrier(
         include: DISPATCH_INCLUDE,
       });
       if (!existing) throw notFound('Delivery not found.');
+      if (actorRole === 'DRIVER' && existing.driverId !== actorId) {
+        throw notFound('Delivery not found.');
+      }
+      if (actorRole === 'DRIVER' && input.paymentOverride) {
+        throw forbidden('Only an Admin or Manager can override payment before dispatch.');
+      }
       if (existing.status === 'CANCELLED') {
         throw conflict('This delivery has been cancelled.');
       }
       if (existing.deliveryMode !== 'PARCEL') {
         throw badRequest('Hand to carrier is only valid for Parcel deliveries.');
       }
-      if (!['PENDING', 'PROBLEM'].includes(existing.status)) {
-        throw conflict(`Parcel delivery must be PENDING or PROBLEM to hand to carrier (current: ${existing.status}).`);
+      if (!['PENDING', 'ASSIGNED', 'PROBLEM'].includes(existing.status)) {
+        throw conflict(`Parcel delivery must be PENDING, ASSIGNED, or PROBLEM to hand to carrier (current: ${existing.status}).`);
       }
 
       const orderRes = await transitionOrderStatusInTx(
@@ -615,7 +621,7 @@ export async function handToCarrier(
       );
 
       const upd = await tx.delivery.updateMany({
-        where: { id: deliveryId, status: { in: ['PENDING', 'PROBLEM'] } },
+        where: { id: deliveryId, status: { in: ['PENDING', 'ASSIGNED', 'PROBLEM'] } },
         data: {
           status: 'HANDED_TO_CARRIER',
           carrierName: input.carrierName.trim(),
@@ -664,6 +670,23 @@ export async function handToCarrier(
     body: `Your order ${full.order.orderNumber} has been sent via ${full.carrierName} (ref ${full.parcelReference}) to ${full.stageName} stage.`,
     link: `/home/orders/${full.orderId}`,
   });
+
+  // Notify active ADMIN and MANAGER users (no phone numbers in notification copy).
+  const managersAndAdmins = await prisma.user.findMany({
+    where: { role: { in: ['ADMIN', 'MANAGER'] }, status: 'ACTIVE' },
+    select: { id: true },
+  });
+  await Promise.all(
+    managersAndAdmins.map((u) =>
+      safeNotify({
+        userId: u.id,
+        type: 'PARCEL_HANDED_TO_CARRIER',
+        title: `Parcel handed to carrier (${full.order.orderNumber})`,
+        body: `Order ${full.order.orderNumber} was handed to ${full.carrierName} (ref ${full.parcelReference}) at ${full.stageName}.`,
+        link: `/orders/${full.orderId}`,
+      }),
+    ),
+  );
 
   return toDispatchItem(full);
 }
@@ -831,7 +854,8 @@ export async function listDriverDeliveries(driverId: number): Promise<DriverDeli
       order: { fulfilmentMethod: 'FARM_DELIVERY' },
       OR: [
         { status: { in: ['ASSIGNED', 'ON_ROUTE', 'PROBLEM'] } },
-        { status: { in: ['DELIVERED', 'COLLECTED'] }, completedAt: { gte: thirtyDaysAgo } },
+        { status: { in: ['DELIVERED', 'COLLECTED', 'HANDED_TO_CARRIER'] }, completedAt: { gte: thirtyDaysAgo } },
+        { status: 'HANDED_TO_CARRIER', dispatchedAt: { gte: thirtyDaysAgo } },
       ],
     },
     include: DISPATCH_INCLUDE,

@@ -19,4 +19,9 @@ export const driverService = {
       method: 'POST',
       body: input,
     }),
+  handToCarrier: (id: number, input: { carrierName: string; parcelReference: string; stageName: string }) =>
+    api<{ delivery: unknown }>(`/api/deliveries/${id}/hand-to-carrier`, {
+      method: 'POST',
+      body: input,
+    }),
 };

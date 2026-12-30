@@ -540,19 +540,31 @@ export function OrderDetailPage() {
                         (order.status === 'CONFIRMED' ||
                           order.status === 'PREPARING' ||
                           order.status === 'READY_FOR_DISPATCH') ? (
-                          <Button
-                            variant="secondary"
-                            disabled={transitionMutation.isPending || !canDispatch}
-                            onClick={() =>
-                              transitionMutation.mutate({
-                                toStatus: 'DISPATCHED',
-                                deliveryNote,
-                                ...overridePayload,
-                              })
-                            }
-                          >
-                            {isPickup ? 'Mark ready for collection' : 'Mark dispatched'}
-                          </Button>
+                          !isPickup &&
+                          order.delivery?.deliveryMode === 'PARCEL' &&
+                          order.delivery.status !== 'HANDED_TO_CARRIER' ? (
+                            <p className="self-center text-body-sm text-ink-muted">
+                              Hand this parcel to a carrier on{' '}
+                              <Link to="/deliveries" className="font-medium text-pine underline">
+                                Deliveries
+                              </Link>{' '}
+                              to mark it dispatched.
+                            </p>
+                          ) : (
+                            <Button
+                              variant="secondary"
+                              disabled={transitionMutation.isPending || !canDispatch}
+                              onClick={() =>
+                                transitionMutation.mutate({
+                                  toStatus: 'DISPATCHED',
+                                  deliveryNote,
+                                  ...overridePayload,
+                                })
+                              }
+                            >
+                              {isPickup ? 'Mark ready for collection' : 'Mark dispatched'}
+                            </Button>
+                          )
                         ) : null}
 
                         {(isAdminOrManager || isDispatcher) &&
