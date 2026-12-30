@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AuthUser } from '@ziwani/shared';
 import { MemoryRouter } from 'react-router-dom';
@@ -73,22 +73,26 @@ describe('Customer Portal (Phase 4A)', () => {
     });
 
     renderWithProviders(<HomePage />);
-    expect(screen.getByRole('heading', { name: 'Welcome, Derrick' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Hello, Derrick' })).toBeInTheDocument();
     expect(screen.getByText('Ziwani Poultry Farm, Meru, Kenya')).toBeInTheDocument();
     expect(await screen.findByText('ZWN-20261215-ABC123')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /shop products/i })).toHaveAttribute('href', '/home/products');
+    expect(screen.getByRole('link', { name: 'View orders' })).toHaveAttribute('href', '/home/orders');
     expect(screen.getByText(/Needs your attention/i)).toBeInTheDocument();
     expect(screen.getByText('KSh 450')).toBeInTheDocument();
     expect(screen.queryByText(/loyalty|rewards|points/i)).not.toBeInTheDocument();
   });
 
-  it('shows only the empty-state Shop products button when there are no active orders', async () => {
+  it('hides the active order strip and View orders button when there are no orders', async () => {
     useAuthMock.mockReturnValue({ user: sampleCustomer, setAuthUser: vi.fn() });
     vi.spyOn(ordersService, 'listMine').mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 10 });
 
     renderWithProviders(<HomePage />);
-    expect(await screen.findByText('No active orders')).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: /shop products/i })).toHaveLength(1);
+    expect(await screen.findByRole('heading', { name: 'Hello, Derrick' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByLabelText('Loading your orders')).not.toBeInTheDocument();
+    });
+    expect(screen.queryByRole('region', { name: 'Active orders' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'View orders' })).not.toBeInTheDocument();
   });
 
   it('preserves stored casing on the first word of the customer name', async () => {
@@ -99,7 +103,7 @@ describe('Customer Portal (Phase 4A)', () => {
     vi.spyOn(ordersService, 'listMine').mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 10 });
 
     renderWithProviders(<HomePage />);
-    expect(await screen.findByRole('heading', { name: 'Welcome, derrick' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Hello, derrick' })).toBeInTheDocument();
   });
 
   it('shows order error and retry on HomePage, then renders empty state after retry', async () => {
@@ -111,13 +115,11 @@ describe('Customer Portal (Phase 4A)', () => {
       .mockResolvedValueOnce({ items: [], total: 0, page: 1, pageSize: 10 });
 
     renderWithProviders(<HomePage />);
-    const ordersErr = await screen.findByText('Could not load your orders.');
+    const ordersAlert = await screen.findByRole('alert', { name: 'Could not load your orders.' });
 
     const user = userEvent.setup();
-    const retryBtn = ordersErr.parentElement?.querySelector('button');
-    expect(retryBtn).not.toBeNull();
-    await user.click(retryBtn!);
-    expect(await screen.findByText('No active orders')).toBeInTheDocument();
+    await user.click(within(ordersAlert).getByRole('button', { name: 'Try again' }));
+    expect(screen.queryByRole('alert', { name: 'Could not load your orders.' })).not.toBeInTheDocument();
     expect(spy).toHaveBeenCalledTimes(3);
   });
 

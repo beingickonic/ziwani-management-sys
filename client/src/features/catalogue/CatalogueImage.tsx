@@ -4,10 +4,11 @@ import { useEffect, useState } from 'react';
 interface CatalogueImageProps {
   src: string | null;
   alt: string;
+  categoryLabel?: string;
   className?: string;
 }
 
-export function CatalogueImage({ src, alt, className = '' }: CatalogueImageProps) {
+export function CatalogueImage({ src, alt, categoryLabel, className = '' }: CatalogueImageProps) {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -17,10 +18,13 @@ export function CatalogueImage({ src, alt, className = '' }: CatalogueImageProps
   if (!src || failed) {
     return (
       <div
-        className={`flex aspect-[4/3] w-full items-center justify-center rounded-control border border-border bg-surface-subtle text-ink-subtle ${className}`}
+        className={`flex aspect-[4/3] w-full flex-col items-center justify-center gap-xs rounded-control border border-border bg-surface-subtle px-sm text-center text-ink-subtle ${className}`}
         aria-label={`${alt} placeholder`}
       >
-        <Package className="h-8 w-8" aria-hidden="true" />
+        <Package className="h-7 w-7" aria-hidden="true" />
+        {categoryLabel ? (
+          <span className="text-label-sm font-medium text-ink-muted">{categoryLabel}</span>
+        ) : null}
       </div>
     );
   }

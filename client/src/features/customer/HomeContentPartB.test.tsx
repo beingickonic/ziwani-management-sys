@@ -169,16 +169,16 @@ describe('Part B — HomePage content', () => {
 
   it('hides Order again when there is no delivered or completed order', async () => {
     renderWithProviders(<HomePage />);
-    await screen.findByText('No active orders');
+    await screen.findByRole('heading', { name: 'Hello, Jane' });
     expect(screen.queryByRole('button', { name: /Order again/i })).not.toBeInTheDocument();
   });
 
-  it('shows up to 4 available popular products with no stock numbers', async () => {
+  it('shows catalogue products with Out of stock label and no stock numbers', async () => {
     renderWithProviders(<HomePage />);
     expect(await screen.findByText('Eggs Tray 30')).toBeInTheDocument();
     expect(screen.getByText('Broiler Chicken')).toBeInTheDocument();
-    expect(screen.queryByText('Manure Bag')).not.toBeInTheDocument();
-    expect(screen.queryByText('Sold Out Item')).not.toBeInTheDocument();
+    expect(screen.getByText('Manure Bag')).toBeInTheDocument();
+    expect(screen.getByText('Sold Out Item')).toBeInTheDocument();
     expect(screen.queryByText(/\bin stock\b|\bremaining\b|\bleft\b/i)).not.toBeInTheDocument();
   });
 
@@ -187,7 +187,7 @@ describe('Part B — HomePage content', () => {
     const toggle = await screen.findByRole('button', { name: 'Where we deliver' });
     await userEvent.click(toggle);
     expect(await screen.findByText('Meru Town')).toBeInTheDocument();
-    expect(screen.getByText('Boda delivery to the door')).toBeInTheDocument();
+    expect(screen.getByText('Boda to your door')).toBeInTheDocument();
     expect(screen.getByText('Parcel to a stage')).toBeInTheDocument();
     expect(screen.queryByText('No Fee Zone')).not.toBeInTheDocument();
     expect(screen.queryByText('Inactive Zone')).not.toBeInTheDocument();
@@ -208,11 +208,11 @@ describe('Part B — HomePage content', () => {
     expect(screen.queryByRole('button', { name: 'How ordering works' })).not.toBeInTheDocument();
   });
 
-  it('renders a secondary View orders action in the welcome header and a compact no-active-orders state', async () => {
+  it('hides View orders and Active orders strip when customer has no orders', async () => {
     renderWithProviders(<HomePage />);
-    expect(await screen.findByText('No active orders')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'View orders' })).toHaveAttribute('href', '/home/orders');
-    expect(screen.getAllByRole('link', { name: /shop products/i })).toHaveLength(1);
+    expect(await screen.findByRole('heading', { name: 'Hello, Jane' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'View orders' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Active orders' })).not.toBeInTheDocument();
   });
 
   it('shows profile nudge when address is missing and hides it when set', async () => {
@@ -224,7 +224,7 @@ describe('Part B — HomePage content', () => {
 
     useAuthMock.mockReturnValue({ user: customerWithAddress, setAuthUser: vi.fn() });
     renderWithProviders(<HomePage />);
-    await screen.findByText('No active orders');
+    await screen.findByRole('heading', { name: 'Hello, Jane' });
     expect(screen.queryByText('Add your delivery address to check out faster.')).not.toBeInTheDocument();
   });
 });

@@ -1,32 +1,23 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatKsh, updateProfileSchema, type ChangePasswordInput, type UpdateProfileInput } from '@ziwani/shared';
-import { AlertCircle, ChevronDown, MapPin, RotateCcw, ShoppingBag, ShoppingCart } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { updateProfileSchema, type ChangePasswordInput, type UpdateProfileInput } from '@ziwani/shared';
+import { AlertCircle, MapPin } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link } from 'react-router-dom';
 import { z } from 'zod';
-import { Button, EmptyState, PageHeader, Panel, Skeleton, StatusDot, TextField, useToast } from '../components';
+import { Button, EmptyState, PageHeader, Panel, StatusDot, TextField, useToast } from '../components';
 import { useAuth } from '../features/auth/AuthContext';
-
-function firstNameOf(fullName: string): string {
-  const trimmed = fullName.trim();
-  return trimmed.split(/\s+/)[0] || trimmed;
-}
-
-function deliveryModeLabel(mode: string | undefined): string | null {
-  if (mode === 'PARCEL') return 'Parcel to a stage';
-  if (mode === 'BODA') return 'Boda delivery to the door';
-  return null;
-}
-import { CatalogueImage } from '../features/catalogue/CatalogueImage';
-import {
-  getCustomerOrderStatusDisplay,
-  getCustomerPaymentStatusDisplay,
-} from '../features/catalogue/orderStatusLabels';
-import { QuantityStepper } from '../features/catalogue/QuantityStepper';
 import { CustomerContactBlock } from '../features/customer/CustomerContactBlock';
 import { CustomerFaq } from '../features/customer/CustomerFaq';
+import { ActiveOrdersSection } from '../features/customer/home/ActiveOrdersSection';
+import { CartBar } from '../features/customer/home/CartBar';
+import { DeliveryAreasSection } from '../features/customer/home/DeliveryAreasSection';
+import { GreetingSection } from '../features/customer/home/GreetingSection';
+import { HomeFooterSection } from '../features/customer/home/HomeFooterSection';
+import { HowOrderingWorksSection } from '../features/customer/home/HowOrderingWorksSection';
+import { OrderAgainSection, type ReorderResult } from '../features/customer/home/OrderAgainSection';
+import { ProductGridSection } from '../features/customer/home/ProductGridSection';
 import { ApiError } from '../lib/api';
 import { formatDate } from '../lib/format';
 import { siteConfig } from '../lib/siteConfig';
@@ -64,13 +55,11 @@ export function HomePage() {
 
   const [quantities, setQuantities] = useState<Record<number, number>>({});
   const [addingId, setAddingId] = useState<number | null>(null);
+  const addingRef = useRef(false);
+  const [justAddedId, setJustAddedId] = useState<number | null>(null);
   const [zonesOpen, setZonesOpen] = useState(false);
   const [howItWorksOpen, setHowItWorksOpen] = useState(false);
-  const [reorderResult, setReorderResult] = useState<{
-    addedCount: number;
-    skippedUnavailable: string[];
-    failedTransient: string[];
-  } | null>(null);
+  const [reorderResult, setReorderResult] = useState<ReorderResult | null>(null);
 
   const ordersQuery = useQuery({
     queryKey: ['customer-orders', 'home'],
@@ -81,6 +70,12 @@ export function HomePage() {
   const catalogueQuery = useQuery({
     queryKey: ['customer-catalogue', 'home-popular'],
     queryFn: () => catalogueService.list(),
+    retry: 1,
+  });
+
+  const cartQuery = useQuery({
+    queryKey: ['customer-cart'],
+    queryFn: cartService.get,
     retry: 1,
   });
 
@@ -98,12 +93,19 @@ export function HomePage() {
     mutationFn: ({ productId, quantityUnits }: { productId: number; quantityUnits: number }) =>
       cartService.upsertItem(productId, quantityUnits),
     onMutate: ({ productId }) => setAddingId(productId),
-    onSuccess: (cart) => {
+    onSuccess: (cart, { productId }) => {
       queryClient.setQueryData(['customer-cart'], cart);
+      setJustAddedId(productId);
+      window.setTimeout(() => {
+        setJustAddedId((curr) => (curr === productId ? null : curr));
+      }, 1500);
       toast.show('Added to cart');
     },
     onError: (err) => toast.show(mapCartError(err), 'error'),
-    onSettled: () => setAddingId(null),
+    onSettled: () => {
+      addingRef.current = false;
+      setAddingId(null);
+    },
   });
 
   const orderAgainMutation = useMutation({
@@ -161,41 +163,21 @@ export function HomePage() {
       o.paymentStatus === 'UNPAID' &&
       !o.hasReportedPayment,
   );
-  const popularProducts = (catalogueQuery.data ?? [])
-    .filter((p) => p.availabilityStatus !== 'OUT_OF_STOCK')
-    .slice(0, 4);
+  const allProducts = catalogueQuery.data ?? [];
   const activeZonesWithFee = (zonesQuery.data ?? []).filter(
     (z) => z.isActive && z.feeMinor !== null && z.feeMinor > 0,
   );
   const missingAddress = !user.address || user.address.trim().length === 0;
+  const hasCartBar =
+    Boolean(cartQuery.data) &&
+    Number.isFinite(cartQuery.data!.itemCount) &&
+    cartQuery.data!.itemCount > 0 &&
+    Number.isFinite(cartQuery.data!.subtotalMinor) &&
+    cartQuery.data!.subtotalMinor > 0;
 
   return (
-    <div className="flex flex-col gap-md">
-      <div className="flex flex-wrap items-end justify-between gap-md border-b border-border pb-md">
-        <div>
-          <h1 className="text-page-title font-bold text-pine">Welcome, {firstNameOf(user.fullName)}</h1>
-          <p className="mt-xs text-body-md text-ink-muted">
-            {siteConfig.farmName}, {siteConfig.location}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-sm">
-          <Link
-            to="/home/orders"
-            className="inline-flex min-h-[44px] items-center justify-center rounded-control border border-border bg-white px-4 py-2 text-label-md font-semibold text-ink transition-colors hover:bg-surface-subtle"
-          >
-            View orders
-          </Link>
-          {activeOrders.length > 0 ? (
-            <Link
-              to="/home/products"
-              className="inline-flex min-h-[44px] items-center gap-xs rounded-control bg-pine px-4 py-2 text-label-md font-semibold text-white transition-colors hover:bg-pine-hover"
-            >
-              <ShoppingBag className="h-4 w-4" aria-hidden="true" />
-              Shop products
-            </Link>
-          ) : null}
-        </div>
-      </div>
+    <div className={`flex flex-col gap-lg ${hasCartBar ? 'pb-20 lg:pb-0' : ''}`}>
+      <GreetingSection fullName={user.fullName} hasOrders={totalOrders > 0} />
 
       {showSlowStart ? (
         <div
@@ -239,345 +221,59 @@ export function HomePage() {
         </div>
       ) : null}
 
-      <Panel
-        title="Active orders"
-        action={
-          <Link to="/home/orders" className="inline-flex min-h-[44px] items-center text-label-md text-pine underline">
-            View all orders
-          </Link>
-        }
-        flush
-      >
-        {ordersQuery.isLoading ? (
-          <div className="flex flex-col gap-sm p-lg" role="status" aria-label="Loading your orders">
-            <div className="flex items-center justify-between gap-md">
-              <div className="flex flex-1 flex-col gap-xs">
-                <Skeleton className="h-5 w-36" />
-                <Skeleton className="h-4 w-24" />
-                <Skeleton className="h-4 w-52" />
-              </div>
-              <Skeleton className="h-11 w-28 shrink-0" />
-            </div>
-          </div>
-        ) : ordersQuery.isError ? (
-          <div className="flex flex-col items-start gap-sm p-lg">
-            <p role="alert" className="text-body-md text-brick-text">
-              Could not load your orders.
-            </p>
-            <Button variant="secondary" onClick={() => void ordersQuery.refetch()}>
-              Try again
-            </Button>
-          </div>
-        ) : activeOrders.length === 0 ? (
-          <div className="flex flex-col gap-sm px-lg py-md sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-body-medium text-ink">No active orders</p>
-              <p className="text-body-sm text-ink-muted">Browse our farm products to place a new order.</p>
-            </div>
-            <Link
-              to="/home/products"
-              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-xs rounded-control bg-pine px-4 py-2 text-label-md font-semibold text-white transition-colors hover:bg-pine-hover"
-            >
-              <ShoppingBag className="h-4 w-4" aria-hidden="true" />
-              Shop products
-            </Link>
-          </div>
-        ) : (
-          <ul className="divide-y divide-border">
-            {activeOrders.map((o) => {
-              const orderDisp = getCustomerOrderStatusDisplay(o.status, o.fulfilmentMethod);
-              const payDisp = getCustomerPaymentStatusDisplay(o.paymentStatus, o.hasReportedPayment);
-              const canReportPayment =
-                o.status === 'PENDING_PAYMENT' &&
-                o.paymentMethod === 'MPESA_MANUAL' &&
-                o.paymentStatus === 'UNPAID' &&
-                !o.hasReportedPayment;
-              return (
-                <li key={o.id} className="flex flex-col gap-sm p-lg sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <Link to={`/home/orders/${o.id}`} className="text-section-title font-bold text-pine hover:underline">
-                      {o.orderNumber}
-                    </Link>
-                    <p className="text-body-sm text-ink-muted">{formatDate(o.createdAt.slice(0, 10))}</p>
-                    <div className="mt-xs flex flex-wrap items-center gap-md">
-                      <StatusDot tone={orderDisp.tone} hollow={orderDisp.hollow} label={`Order: ${orderDisp.label}`} />
-                      <StatusDot tone={payDisp.tone} hollow={payDisp.hollow} label={`Payment: ${payDisp.label}`} />
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-sm sm:justify-end">
-                    <span className="text-section-title font-bold tabular-nums text-ink">{formatKsh(o.totalMinor)}</span>
-                    {canReportPayment ? (
-                      <Link
-                        to={`/home/orders/${o.id}`}
-                        className="inline-flex min-h-[44px] items-center justify-center rounded-control bg-pine px-4 py-2 text-label-md font-semibold text-white hover:bg-pine-hover"
-                      >
-                        Report payment
-                      </Link>
-                    ) : (
-                      <Link
-                        to={`/home/orders/${o.id}`}
-                        className="inline-flex min-h-[44px] items-center justify-center rounded-control border border-border bg-white px-4 py-2 text-label-md font-semibold text-ink hover:bg-surface-subtle"
-                      >
-                        View
-                      </Link>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </Panel>
+      <ActiveOrdersSection
+        isLoading={ordersQuery.isLoading}
+        isError={ordersQuery.isError}
+        activeOrders={activeOrders}
+        onRetry={() => void ordersQuery.refetch()}
+      />
 
       {latestCompletedOrder ? (
-        <Panel title="Order again">
-          <div className="flex flex-col gap-sm sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-body-medium text-ink">
-                {latestCompletedOrder.orderNumber} ({formatDate(latestCompletedOrder.createdAt.slice(0, 10))})
-              </p>
-              <p className="text-body-sm text-ink-muted">
-                Items are added to your cart at current prices. Availability and limits are checked automatically.
-              </p>
-            </div>
-            <Button
-              variant="secondary"
-              disabled={orderAgainMutation.isPending}
-              onClick={() => {
-                setReorderResult(null);
-                orderAgainMutation.mutate(latestCompletedOrder.id);
-              }}
-            >
-              <RotateCcw className="h-4 w-4" aria-hidden="true" />
-              {orderAgainMutation.isPending ? 'Adding...' : 'Order again'}
-            </Button>
-          </div>
-          {reorderResult ? (
-            <div role="status" className="mt-md rounded-control border border-border bg-paper p-md text-body-sm text-ink">
-              <p>
-                {reorderResult.addedCount > 0
-                  ? `${reorderResult.addedCount} ${reorderResult.addedCount === 1 ? 'item' : 'items'} added to your cart at current prices.`
-                  : 'No items from that order could be added right now.'}
-              </p>
-              {reorderResult.skippedUnavailable.length > 0 ? (
-                <p className="mt-xs text-brick-text">
-                  Skipped unavailable items: {reorderResult.skippedUnavailable.join(', ')}.
-                </p>
-              ) : null}
-              {reorderResult.failedTransient.length > 0 ? (
-                <p className="mt-xs text-brick-text">
-                  Could not add due to a temporary connection or server error (try again):{' '}
-                  {reorderResult.failedTransient.join(', ')}.
-                </p>
-              ) : null}
-              {reorderResult.addedCount > 0 ? (
-                <Link
-                  to="/home/cart"
-                  className="mt-xs inline-flex min-h-[44px] items-center font-semibold text-pine underline"
-                >
-                  Open cart
-                </Link>
-              ) : null}
-            </div>
-          ) : null}
-        </Panel>
+        <OrderAgainSection
+          order={latestCompletedOrder}
+          isPending={orderAgainMutation.isPending}
+          reorderResult={reorderResult}
+          onOrderAgain={() => {
+            setReorderResult(null);
+            orderAgainMutation.mutate(latestCompletedOrder.id);
+          }}
+        />
       ) : null}
 
-      {catalogueQuery.isLoading ? (
-        <Panel title="Popular products">
-          <div
-            className="grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-4"
-            role="status"
-            aria-label="Loading products"
-          >
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="flex flex-col gap-sm rounded-control border border-border bg-paper p-md">
-                <Skeleton className="aspect-[4/3] w-full" />
-                <Skeleton className="h-5 w-3/4" />
-                <Skeleton className="h-4 w-1/2" />
-                <div className="mt-auto flex flex-col gap-xs pt-xs">
-                  <Skeleton className="h-11 w-28" />
-                  <Skeleton className="h-11 w-full" />
-                </div>
-              </div>
-            ))}
-          </div>
-        </Panel>
-      ) : catalogueQuery.isError ? (
-        <Panel title="Popular products">
-          <div className="flex flex-col items-start gap-sm">
-            <p role="alert" className="text-body-md text-brick-text">
-              Could not load products right now.
-            </p>
-            <Button variant="secondary" onClick={() => void catalogueQuery.refetch()}>
-              Try again
-            </Button>
-          </div>
-        </Panel>
-      ) : popularProducts.length > 0 ? (
-        <Panel
-          title="Popular products"
-          action={
-            <Link to="/home/products" className="inline-flex min-h-[44px] items-center text-label-md text-pine underline">
-              Browse all
-            </Link>
-          }
-        >
-          <div className="grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-4">
-            {popularProducts.map((product) => {
-              const qty = quantities[product.id] ?? 1;
-              return (
-                <div
-                  key={product.id}
-                  className="flex flex-col gap-sm rounded-control border border-border bg-paper p-md"
-                >
-                  <Link to={`/home/products/${product.id}`} className="block">
-                    <CatalogueImage src={product.imageUrl} alt={product.name} />
-                  </Link>
-                  <div className="flex flex-1 flex-col gap-xs">
-                    <Link
-                      to={`/home/products/${product.id}`}
-                      className="text-body-medium text-ink hover:text-pine hover:underline"
-                    >
-                      {product.name}
-                    </Link>
-                    <p className="text-body-md font-bold tabular-nums text-pine">
-                      {formatKsh(product.unitPriceMinor)}{' '}
-                      <span className="text-body-sm font-normal text-ink-muted">/ {product.saleUnitLabel}</span>
-                    </p>
-                  </div>
-                  <div className="mt-auto flex flex-col gap-xs pt-xs">
-                    <div className="flex justify-start">
-                      <QuantityStepper
-                        value={qty}
-                        label={`${product.name} quantity`}
-                        onChange={(next) => setQuantities((prev) => ({ ...prev, [product.id]: next }))}
-                        disabled={addingId === product.id}
-                      />
-                    </div>
-                    <Button
-                      className="min-h-[44px] w-full"
-                      disabled={addingId === product.id}
-                      onClick={() => addMutation.mutate({ productId: product.id, quantityUnits: qty })}
-                    >
-                      <ShoppingCart className="h-4 w-4" aria-hidden="true" />
-                      {addingId === product.id ? 'Adding...' : 'Add to cart'}
-                    </Button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </Panel>
-      ) : null}
+      <ProductGridSection
+        isLoading={catalogueQuery.isLoading}
+        isError={catalogueQuery.isError}
+        products={allProducts}
+        quantities={quantities}
+        addingId={addingId}
+        justAddedId={justAddedId}
+        onQuantityChange={(productId, next) =>
+          setQuantities((prev) => ({ ...prev, [productId]: next }))
+        }
+        onAdd={(productId, quantityUnits) => {
+          if (addingRef.current || addingId !== null) return;
+          addingRef.current = true;
+          addMutation.mutate({ productId, quantityUnits });
+        }}
+        onRetry={() => void catalogueQuery.refetch()}
+      />
+
+      <DeliveryAreasSection
+        open={zonesOpen}
+        onToggle={() => setZonesOpen((v) => !v)}
+        isLoading={zonesQuery.isLoading}
+        zones={activeZonesWithFee}
+      />
 
       {ordersQuery.isSuccess && totalOrders === 0 ? (
-        <Panel flush>
-          <button
-            type="button"
-            aria-expanded={howItWorksOpen}
-            aria-controls="how-ordering-works-panel"
-            onClick={() => setHowItWorksOpen((v) => !v)}
-            className="flex min-h-[48px] w-full items-center justify-between gap-md px-lg py-md text-left text-section-title font-semibold text-ink hover:bg-surface-subtle"
-          >
-            <span>How ordering works</span>
-            <ChevronDown
-              className={`h-4 w-4 shrink-0 text-ink-muted transition-transform ${howItWorksOpen ? 'rotate-180' : ''}`}
-              aria-hidden="true"
-            />
-          </button>
-          {howItWorksOpen ? (
-            <ol
-              id="how-ordering-works-panel"
-              className="grid grid-cols-1 gap-md border-t border-border p-lg text-body-md text-ink-muted sm:grid-cols-2 lg:grid-cols-4"
-            >
-              <li>
-                <p className="font-semibold text-ink">1. Browse and add to cart</p>
-                <p className="mt-xs text-body-sm">Pick eggs or poultry products and choose your quantities.</p>
-              </li>
-              <li>
-                <p className="font-semibold text-ink">2. Place your order</p>
-                <p className="mt-xs text-body-sm">Choose farm pickup or a delivery zone and submit your order.</p>
-              </li>
-              <li>
-                <p className="font-semibold text-ink">3. Pay via {siteConfig.paymentMethodLabel}</p>
-                <p className="mt-xs text-body-sm">Send payment and enter your M-Pesa code on your order page.</p>
-              </li>
-              <li>
-                <p className="font-semibold text-ink">4. Confirm and receive</p>
-                <p className="mt-xs text-body-sm">The farm verifies payment, prepares your order, and dispatches or readies pickup.</p>
-              </li>
-            </ol>
-          ) : null}
-        </Panel>
+        <HowOrderingWorksSection
+          open={howItWorksOpen}
+          onToggle={() => setHowItWorksOpen((v) => !v)}
+        />
       ) : null}
 
-      <Panel flush>
-        <button
-          type="button"
-          aria-expanded={zonesOpen}
-          aria-controls="where-we-deliver-panel"
-          onClick={() => setZonesOpen((v) => !v)}
-          className="flex min-h-[48px] w-full items-center justify-between gap-md px-lg py-md text-left text-section-title font-semibold text-ink hover:bg-surface-subtle"
-        >
-          <span>Where we deliver</span>
-          <ChevronDown
-            className={`h-4 w-4 shrink-0 text-ink-muted transition-transform ${zonesOpen ? 'rotate-180' : ''}`}
-            aria-hidden="true"
-          />
-        </button>
-        <div
-          id="where-we-deliver-panel"
-          className={`${zonesOpen ? 'block' : 'hidden lg:block'} border-t border-border p-lg`}
-        >
-          <div className="mb-md flex flex-wrap items-center justify-between gap-sm">
-            <p className="text-body-md text-ink-muted">
-              Farm pickup is available at {siteConfig.farmName}, {siteConfig.location}.
-            </p>
-            <Link
-              to="/home/support"
-              className="inline-flex min-h-[44px] items-center text-label-md text-pine underline"
-            >
-              Delivery and pickup FAQs
-            </Link>
-          </div>
-          {zonesQuery.isLoading ? (
-            <p className="text-body-sm text-ink-muted">Loading delivery zones...</p>
-          ) : activeZonesWithFee.length === 0 ? (
-            <p className="text-body-sm text-ink-muted">No delivery zones with fees are currently available.</p>
-          ) : (
-            <ul className="grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-3">
-              {activeZonesWithFee.map((zone) => (
-                <li key={zone.id} className="rounded-control border border-border bg-paper p-md">
-                  <div className="flex items-start justify-between gap-sm">
-                    <p className="text-body-medium text-ink">{zone.name}</p>
-                    <span className="shrink-0 text-body-md font-bold tabular-nums text-pine">
-                      {formatKsh(zone.feeMinor!)}
-                    </span>
-                  </div>
-                  {deliveryModeLabel(zone.deliveryMode) ? (
-                    <p className="mt-xs text-label-sm text-ink-muted">
-                      {deliveryModeLabel(zone.deliveryMode)}
-                    </p>
-                  ) : null}
-                  {zone.description ? (
-                    <p className="mt-xs text-body-sm text-ink-muted">{zone.description}</p>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </Panel>
-
-      <Panel title="Questions or support?" className="p-lg">
-        <CustomerContactBlock />
-        <p className="mt-sm">
-          <Link to="/home/support" className="inline-flex min-h-[44px] items-center text-label-md font-medium text-pine underline">
-            Help and support
-          </Link>
-        </p>
-      </Panel>
+      <HomeFooterSection />
+      <CartBar cart={cartQuery.data} />
     </div>
   );
 }

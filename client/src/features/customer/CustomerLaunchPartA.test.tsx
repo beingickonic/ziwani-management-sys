@@ -96,9 +96,10 @@ describe('Customer Launch (Part A)', () => {
       resolveCatalogue([makeCatalogueItem(1, 'Fresh Tray Eggs')]);
     });
 
-    expect(await screen.findByText('No active orders')).toBeInTheDocument();
     expect(await screen.findByText('Fresh Tray Eggs')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Loading your orders')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByLabelText('Loading your orders')).not.toBeInTheDocument();
+    });
     expect(screen.queryByLabelText('Loading products')).not.toBeInTheDocument();
   });
 
@@ -178,8 +179,10 @@ describe('Customer Launch (Part A)', () => {
 
     renderWithProviders(<HomePage />, 0);
 
-    expect(await screen.findByText('No active orders')).toBeInTheDocument();
     expect(await screen.findByText('Could not load products right now.')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByLabelText('Loading your orders')).not.toBeInTheDocument();
+    });
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 
@@ -310,7 +313,10 @@ describe('Customer Launch (Part A)', () => {
       </QueryClientProvider>,
     );
 
-    expect(await screen.findByText('No active orders')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Hello, Wanjiku' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByLabelText('Loading your orders')).not.toBeInTheDocument();
+    });
 
     await act(async () => {
       vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
