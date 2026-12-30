@@ -15,18 +15,18 @@ export function HowOrderingWorksSection({ open, onToggle }: HowOrderingWorksSect
         aria-expanded={open}
         aria-controls="how-ordering-works-panel"
         onClick={onToggle}
-        className="flex min-h-[48px] w-full items-center justify-between gap-md px-lg py-md text-left text-section-title font-semibold text-ink hover:bg-surface-subtle"
+        className="flex min-h-[48px] w-full items-center justify-between gap-md px-md py-sm text-left text-body-medium font-semibold text-ink hover:bg-surface-subtle"
       >
         <span>How ordering works</span>
         <ChevronDown
-          className={`h-4 w-4 shrink-0 text-ink-muted transition-transform ${open ? 'rotate-180' : ''}`}
+          className={`h-4 w-4 shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
           aria-hidden="true"
         />
       </button>
       {open ? (
         <ol
           id="how-ordering-works-panel"
-          className="grid grid-cols-1 gap-md border-t border-border p-lg text-body-md text-ink-muted sm:grid-cols-2 lg:grid-cols-4"
+          className="grid grid-cols-1 gap-md border-t border-border p-md text-body-md text-ink-muted sm:grid-cols-2 lg:grid-cols-4"
         >
           <li>
             <p className="font-semibold text-ink">1. Browse and add to cart</p>

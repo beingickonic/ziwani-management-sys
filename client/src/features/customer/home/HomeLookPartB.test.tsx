@@ -250,4 +250,23 @@ describe('Part B — Shop-first Customer Home', () => {
     expect(text).not.toMatch(/reserved/i);
     expect(text).not.toMatch(/cost price/i);
   });
+
+  it('shows Out of stock exactly once and hides the quantity stepper on out-of-stock cards', async () => {
+    vi.spyOn(catalogueService, 'list').mockResolvedValue([
+      makeProduct({ id: 2, name: 'Empty Tray', availabilityStatus: 'OUT_OF_STOCK' }),
+    ]);
+
+    renderHome();
+    const card = (await screen.findByText('Empty Tray')).closest('article')!;
+    expect(within(card).getAllByText('Out of stock')).toHaveLength(1);
+    expect(within(card).getByRole('button', { name: 'Out of stock' })).toBeDisabled();
+    expect(within(card).queryByLabelText(/Empty Tray quantity/i)).not.toBeInTheDocument();
+  });
+
+  it('uses matching heading typography and padding classes on How ordering works and Where we deliver toggles', async () => {
+    renderHome();
+    const howToggle = await screen.findByRole('button', { name: 'How ordering works' });
+    const deliverToggle = await screen.findByRole('button', { name: 'Where we deliver' });
+    expect(howToggle.className).toBe(deliverToggle.className);
+  });
 });

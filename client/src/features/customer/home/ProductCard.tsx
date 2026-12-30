@@ -59,19 +59,18 @@ export function ProductCard({
             <span className="text-body-sm font-normal text-ink-muted">per {product.saleUnitLabel}</span>
           </p>
         ) : null}
-        {isOutOfStock ? (
-          <p className="text-label-sm font-medium text-brick-text">Out of stock</p>
-        ) : null}
       </div>
       <div className="mt-auto flex flex-col gap-xs pt-xs">
-        <div className="flex justify-start">
-          <QuantityStepper
-            value={quantity}
-            label={`${product.name} quantity`}
-            onChange={onQuantityChange}
-            disabled={isAdding || isOutOfStock}
-          />
-        </div>
+        {!isOutOfStock ? (
+          <div className="flex justify-start">
+            <QuantityStepper
+              value={quantity}
+              label={`${product.name} quantity`}
+              onChange={onQuantityChange}
+              disabled={isAdding}
+            />
+          </div>
+        ) : null}
         <Button
           className="min-h-[44px] w-full"
           disabled={isAdding || isOutOfStock}
