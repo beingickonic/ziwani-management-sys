@@ -606,19 +606,46 @@ export async function handToCarrier(
         throw conflict(`Parcel delivery must be PENDING, ASSIGNED, or PROBLEM to hand to carrier (current: ${existing.status}).`);
       }
 
-      const orderRes = await transitionOrderStatusInTx(
-        tx,
-        existing.orderId,
-        {
-          toStatus: 'DISPATCHED',
-          ...(input.paymentOverride !== undefined ? { paymentOverride: input.paymentOverride } : {}),
-          ...(input.paymentOverrideReason ? { paymentOverrideReason: input.paymentOverrideReason } : {}),
-        },
-        actorId,
-        actorRole,
-        now,
-        { skipDeliverySync: true },
-      );
+      let orderRes: {
+        paymentOverrideUsed: boolean;
+        paymentOverrideReasonText: string;
+      };
+      if (existing.order.status === 'DISPATCHED') {
+        let paymentOverrideUsed = false;
+        let paymentOverrideReasonText = '';
+        if (existing.order.paymentStatus !== 'PAID') {
+          if (input.paymentOverride) {
+            if (actorRole !== 'ADMIN' && actorRole !== 'MANAGER') {
+              throw forbidden('Only an Admin or Manager may override payment before dispatch.');
+            }
+            const trimmedOverride = input.paymentOverrideReason?.trim() ?? '';
+            if (trimmedOverride.length < 3) {
+              throw badRequest('Enter a written reason (at least 3 characters) to override payment before dispatch.');
+            }
+            paymentOverrideUsed = true;
+            paymentOverrideReasonText = trimmedOverride;
+          } else {
+            throw conflict(
+              'Order must be fully paid before dispatch or handover. An Admin or Manager can override with a written reason.',
+            );
+          }
+        }
+        orderRes = { paymentOverrideUsed, paymentOverrideReasonText };
+      } else {
+        orderRes = await transitionOrderStatusInTx(
+          tx,
+          existing.orderId,
+          {
+            toStatus: 'DISPATCHED',
+            ...(input.paymentOverride !== undefined ? { paymentOverride: input.paymentOverride } : {}),
+            ...(input.paymentOverrideReason ? { paymentOverrideReason: input.paymentOverrideReason } : {}),
+          },
+          actorId,
+          actorRole,
+          now,
+          { skipDeliverySync: true },
+        );
+      }
 
       const upd = await tx.delivery.updateMany({
         where: { id: deliveryId, status: { in: ['PENDING', 'ASSIGNED', 'PROBLEM'] } },

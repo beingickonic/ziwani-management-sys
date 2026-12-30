@@ -974,4 +974,105 @@ describe('Phase 6A Step 2 — Dispatch, Drivers & Parcel Confirmation', () => {
     expect(directHand.status).toBe(200);
     expect(directHand.body.delivery.status).toBe('HANDED_TO_CARRIER');
   });
+
+  it('recovers a pre-fix DISPATCHED/ON_ROUTE PARCEL via fail -> assign -> driver handover and supports a second handover after fail without double stock change', async () => {
+    const { d, dr1, driver1, parcelZone, prod, createPaidDeliveryOrder } = await setupDeliveryFixture();
+    const { orderId, deliveryId } = await createPaidDeliveryOrder(parcelZone.id, 'parcel-recover-dispatched');
+
+    // Simulate legacy pre-fix state where order was DISPATCHED while delivery was ON_ROUTE.
+    await prisma.order.update({ where: { id: orderId }, data: { status: 'DISPATCHED' } });
+    await prisma.delivery.update({ where: { id: deliveryId }, data: { status: 'ON_ROUTE' } });
+
+    const stockBefore = await prisma.product.findUniqueOrThrow({ where: { id: prod.id } });
+
+    // Recover via Could not deliver -> PROBLEM -> Assign driver -> ASSIGNED -> driver Hand to carrier.
+    const fail1 = await d.post(`/api/deliveries/${deliveryId}/fail`).send({ reason: 'OTHER', note: 'Pre-fix recovery' });
+    expect(fail1.status).toBe(200);
+    expect(fail1.body.delivery.status).toBe('PROBLEM');
+
+    const assign1 = await d.post(`/api/deliveries/${deliveryId}/assign`).send({ driverId: driver1.user.id });
+    expect(assign1.status).toBe(200);
+    expect(assign1.body.delivery.status).toBe('ASSIGNED');
+
+    const hand1 = await dr1.post(`/api/deliveries/${deliveryId}/hand-to-carrier`).send({
+      carrierName: 'Meru Shuttle KCA 111A',
+      parcelReference: 'MS-REC-1',
+      stageName: 'Chuka Stage',
+    });
+    expect(hand1.status).toBe(200);
+    expect(hand1.body.delivery.status).toBe('HANDED_TO_CARRIER');
+
+    const orderAfter1 = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+    expect(orderAfter1.status).toBe('DISPATCHED');
+
+    const stockAfter1 = await prisma.product.findUniqueOrThrow({ where: { id: prod.id } });
+    expect(stockAfter1.availableUnits).toBe(stockBefore.availableUnits);
+    expect(stockAfter1.reservedUnits).toBe(stockBefore.reservedUnits);
+
+    // Second handover after a failed parcel delivery works for driver and dispatcher.
+    const fail2 = await d.post(`/api/deliveries/${deliveryId}/fail`).send({ reason: 'CUSTOMER_UNREACHABLE' });
+    expect(fail2.status).toBe(200);
+    expect(fail2.body.delivery.status).toBe('PROBLEM');
+
+    const hand2Drv = await dr1.post(`/api/deliveries/${deliveryId}/hand-to-carrier`).send({
+      carrierName: 'Meru Shuttle KCA 222B',
+      parcelReference: 'MS-REC-2',
+      stageName: 'Chuka Stage',
+    });
+    expect(hand2Drv.status).toBe(200);
+    expect(hand2Drv.body.delivery.status).toBe('HANDED_TO_CARRIER');
+
+    const fail3 = await d.post(`/api/deliveries/${deliveryId}/fail`).send({ reason: 'OTHER', note: 'Retry dispatcher' });
+    expect(fail3.status).toBe(200);
+    expect(fail3.body.delivery.status).toBe('PROBLEM');
+
+    const hand3Disp = await d.post(`/api/deliveries/${deliveryId}/hand-to-carrier`).send({
+      carrierName: 'Direct Shuttle',
+      parcelReference: 'DS-REC-3',
+      stageName: 'Chuka Stage',
+    });
+    expect(hand3Disp.status).toBe(200);
+    expect(hand3Disp.body.delivery.status).toBe('HANDED_TO_CARRIER');
+
+    // Collect once: stock consumed exactly once (no double deduction).
+    const collectRes = await d.post(`/api/deliveries/${deliveryId}/collect`).send({});
+    expect(collectRes.status).toBe(200);
+    expect(collectRes.body.delivery.status).toBe('COLLECTED');
+
+    const stockFinal = await prisma.product.findUniqueOrThrow({ where: { id: prod.id } });
+    expect(stockFinal.availableUnits).toBe(stockBefore.availableUnits - 2);
+    expect(stockFinal.reservedUnits).toBe(stockBefore.reservedUnits - 2);
+  });
+
+  it('refuses handover on an already DISPATCHED but unpaid PARCEL order with no partial changes', async () => {
+    const { d, dr1, driver1, parcelZone, createPaidDeliveryOrder } = await setupDeliveryFixture();
+    const { orderId, deliveryId } = await createPaidDeliveryOrder(parcelZone.id, 'parcel-dispatched-unpaid', false);
+
+    await prisma.order.update({ where: { id: orderId }, data: { status: 'DISPATCHED' } });
+    await d.post(`/api/deliveries/${deliveryId}/assign`).send({ driverId: driver1.user.id });
+
+    const payload = {
+      carrierName: 'Meru Shuttle',
+      parcelReference: 'MS-NO-PAY',
+      stageName: 'Chuka Stage',
+    };
+
+    const drvRes = await dr1.post(`/api/deliveries/${deliveryId}/hand-to-carrier`).send(payload);
+    expect(drvRes.status).toBe(409);
+
+    const dispRes = await d.post(`/api/deliveries/${deliveryId}/hand-to-carrier`).send(payload);
+    expect(dispRes.status).toBe(409);
+
+    const drvOverride = await dr1
+      .post(`/api/deliveries/${deliveryId}/hand-to-carrier`)
+      .send({ ...payload, paymentOverride: true, paymentOverrideReason: 'Trying override' });
+    expect(drvOverride.status).toBe(403);
+
+    const unchanged = await prisma.delivery.findUniqueOrThrow({ where: { id: deliveryId } });
+    expect(unchanged.status).toBe('ASSIGNED');
+    expect(unchanged.carrierName).toBeNull();
+    expect(unchanged.parcelReference).toBeNull();
+    expect(unchanged.stageName).toBeNull();
+    expect(unchanged.dispatchedAt).toBeNull();
+  });
 });
