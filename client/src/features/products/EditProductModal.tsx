@@ -1,8 +1,10 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { updateProductSchema, type ProductItem } from '@ziwani/shared';
 import { useEffect, useState, type FormEvent } from 'react';
-import { Button, Modal, TextField, useToast } from '../../components';
+import { Button, Modal, SelectField, TextField, useToast } from '../../components';
 import { ApiError } from '../../lib/api';
+import { formatNumber } from '../../lib/format';
+import { eggsService } from '../../services/eggs';
 import { productsService } from '../../services/products';
 import { minorToKshInput, normalizeAllCapsProductName, parseKshToMinor } from './productLabels';
 
@@ -22,8 +24,16 @@ export function EditProductModal({ product, open, onClose }: EditProductModalPro
   const [priceKsh, setPriceKsh] = useState('');
   const [lowStockThreshold, setLowStockThreshold] = useState('');
   const [imageUrl, setImageUrl] = useState('');
+  const [eggPackagingUnitId, setEggPackagingUnitId] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
+
+  const packagingQuery = useQuery({
+    queryKey: ['egg-packaging-units'],
+    queryFn: eggsService.listPackaging,
+    enabled: open && product?.category === 'EGGS',
+  });
+  const activePackaging = (packagingQuery.data ?? []).filter((u) => u.isActive);
 
   useEffect(() => {
     if (!product || !open) return;
@@ -33,6 +43,7 @@ export function EditProductModal({ product, open, onClose }: EditProductModalPro
     setPriceKsh(minorToKshInput(product.unitPriceMinor));
     setLowStockThreshold(product.lowStockThresholdUnits === null ? '' : String(product.lowStockThresholdUnits));
     setImageUrl(product.imageUrl ?? '');
+    setEggPackagingUnitId(product.eggPackagingUnitId ? String(product.eggPackagingUnitId) : '');
     setErrors({});
     setServerError(null);
   }, [product, open]);
@@ -65,11 +76,17 @@ export function EditProductModal({ product, open, onClose }: EditProductModalPro
       return;
     }
 
+    const selectedPackagingId =
+      product.category === 'EGGS' && eggPackagingUnitId ? Number(eggPackagingUnitId) : undefined;
+    const packagingChanged =
+      selectedPackagingId !== undefined && selectedPackagingId !== product.eggPackagingUnitId;
+
     const parsed = updateProductSchema.safeParse({
       name: normalizeAllCapsProductName(name),
       description: description.trim() || null,
       imageUrl: imageUrl.trim() || null,
       saleUnitLabel,
+      ...(packagingChanged ? { eggPackagingUnitId: selectedPackagingId } : {}),
       unitPriceMinor: priceMinor,
       lowStockThresholdUnits: lowStockThreshold.trim() === '' ? null : Number(lowStockThreshold),
     });
@@ -112,6 +129,29 @@ export function EditProductModal({ product, open, onClose }: EditProductModalPro
         ) : null}
 
         <TextField label="Product name" value={name} onChange={(e) => setName(e.target.value)} error={errors.name} required />
+        {product?.category === 'EGGS' ? (
+          <div className="flex flex-col gap-xs">
+            <SelectField
+              label="Egg packaging unit"
+              value={eggPackagingUnitId}
+              onChange={(e) => setEggPackagingUnitId(e.target.value)}
+              error={errors.eggPackagingUnitId}
+              options={[
+                {
+                  value: '',
+                  label: packagingQuery.isLoading ? 'Loading packaging units...' : 'Select packaging unit',
+                },
+                ...activePackaging.map((u) => ({
+                  value: String(u.id),
+                  label: `${u.code} — ${u.name} (${formatNumber(u.eggsPerUnit)} eggs)`,
+                })),
+              ]}
+            />
+            <p className="text-body-sm text-ink-muted">
+              Current: {formatNumber(product.baseUnitsPerSaleUnit)} eggs per {product.saleUnitLabel}. Can only be changed when stock is 0 and no movements, reservations, or orders exist.
+            </p>
+          </div>
+        ) : null}
         <div className="grid grid-cols-1 gap-md sm:grid-cols-2">
           <TextField
             label="Sale unit label"

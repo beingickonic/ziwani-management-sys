@@ -679,4 +679,80 @@ describe('Phase 4B.2 Product Catalogue & Transactional Stock Ledger', () => {
     });
     expect(totalAllocatedEggs._sum.allocatedEggs).toBe(120);
   });
+
+  it('allows ADMIN/MANAGER to change egg packaging unit only with zero stock/history, audits it, and blocks WORKER and non-empty products', async () => {
+    const { user: adminUser } = await makeUser({ role: 'ADMIN' });
+    const { user: managerUser } = await makeUser({ role: 'MANAGER' });
+    const { user: workerUser } = await makeUser({ role: 'WORKER' });
+    const a = await signInAgent(adminUser.email);
+    const m = await signInAgent(managerUser.email);
+    const w = await signInAgent(workerUser.email);
+
+    const wrongUnit = await prisma.eggPackagingUnit.create({
+      data: { code: 'BULK-450', name: 'Bulk 450', eggsPerUnit: 450, isActive: true },
+    });
+    const trayUnit = await prisma.eggPackagingUnit.create({
+      data: { code: 'TRAY-30', name: 'Tray 30', eggsPerUnit: 30, isActive: true },
+    });
+    const inactiveUnit = await prisma.eggPackagingUnit.create({
+      data: { code: 'OLD-12', name: 'Old 12', eggsPerUnit: 12, isActive: false },
+    });
+
+    const createdEgg = await a.post('/api/products').send({
+      sku: 'EGG-QL-450',
+      name: 'Quality Layers eggs',
+      category: 'EGGS',
+      saleUnitLabel: 'tray',
+      eggPackagingUnitId: wrongUnit.id,
+      baseUnitType: 'EGG_PIECES',
+      baseUnitsPerSaleUnit: 450,
+      unitPriceMinor: 45000,
+    });
+    expect(createdEgg.status).toBe(201);
+    const eggId = createdEgg.body.product.id as number;
+    expect(createdEgg.body.product.baseUnitsPerSaleUnit).toBe(450);
+
+    // WORKER blocked with 403
+    const workerAttempt = await w.patch(`/api/products/${eggId}`).send({ eggPackagingUnitId: trayUnit.id });
+    expect(workerAttempt.status).toBe(403);
+
+    // Inactive unit blocked with 400
+    const inactiveAttempt = await a.patch(`/api/products/${eggId}`).send({ eggPackagingUnitId: inactiveUnit.id });
+    expect(inactiveAttempt.status).toBe(400);
+
+    // Non-EGGS product blocked with 400
+    const manureProd = await a.post('/api/products').send({
+      sku: 'MAN-PKG-1',
+      name: 'Manure Bag',
+      category: 'MANURE',
+      saleUnitLabel: 'bag',
+      baseUnitType: 'UNITS',
+      baseUnitsPerSaleUnit: 1,
+      unitPriceMinor: 30000,
+    });
+    expect(manureProd.status).toBe(201);
+    const nonEggAttempt = await a
+      .patch(`/api/products/${manureProd.body.product.id}`)
+      .send({ eggPackagingUnitId: trayUnit.id });
+    expect(nonEggAttempt.status).toBe(400);
+
+    // MANAGER changes 450 -> 30 while clean -> 200 and audited
+    const okPatch = await m.patch(`/api/products/${eggId}`).send({ eggPackagingUnitId: trayUnit.id });
+    expect(okPatch.status).toBe(200);
+    expect(okPatch.body.product.eggPackagingUnitId).toBe(trayUnit.id);
+    expect(okPatch.body.product.baseUnitsPerSaleUnit).toBe(30);
+
+    const auditRow = await prisma.auditLog.findFirst({
+      where: { entity: 'Product', entityId: String(eggId), action: 'PRODUCT_PACKAGING_CHANGED' },
+    });
+    expect(auditRow).not.toBeNull();
+    expect(auditRow?.detail).toContain('fromEggsPerUnit=450');
+    expect(auditRow?.detail).toContain('toEggsPerUnit=30');
+
+    // Now simulate a stock balance > 0 -> 409 conflict
+    await prisma.product.update({ where: { id: eggId }, data: { availableUnits: 2 } });
+    const withStock = await a.patch(`/api/products/${eggId}`).send({ eggPackagingUnitId: wrongUnit.id });
+    expect(withStock.status).toBe(409);
+    expect(withStock.body.error).toMatch(/available or reserved stock/i);
+  });
 });

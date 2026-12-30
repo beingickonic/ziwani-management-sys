@@ -1347,6 +1347,7 @@ export const updateProductSchema = z
     description: z.string().trim().max(1000).optional().nullable(),
     imageUrl: productImageUrlSchema,
     saleUnitLabel: z.string().trim().min(1).max(60).optional(),
+    eggPackagingUnitId: z.coerce.number().int().positive().optional(),
     unitPriceMinor: z.coerce.number().int().min(1, 'Selling price must be greater than zero').max(100_000_000).optional(),
     lowStockThresholdUnits: z.coerce.number().int().min(0).max(MAX_SAFE_PRODUCT_UNITS).optional().nullable(),
     isActive: z.boolean().optional(),

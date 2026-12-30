@@ -271,27 +271,96 @@ export async function updateProduct(
   actorId: number,
   ip?: string,
 ): Promise<ProductItem> {
-  const existing = await prisma.product.findUnique({ where: { id } });
-  if (!existing) throw notFound('Product not found.');
+  const result = await runWithLockRetry(() =>
+    prisma.$transaction(async (tx) => {
+      if (input.eggPackagingUnitId !== undefined) {
+        await lockRowById(tx, 'Product', id);
+      }
 
-  const updated = await prisma.product.update({
-    where: { id },
-    data: {
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.description !== undefined ? { description: input.description } : {}),
-      ...(input.imageUrl !== undefined ? { imageUrl: input.imageUrl } : {}),
-      ...(input.saleUnitLabel !== undefined ? { saleUnitLabel: input.saleUnitLabel } : {}),
-      ...(input.unitPriceMinor !== undefined ? { unitPriceMinor: input.unitPriceMinor } : {}),
-      ...(input.lowStockThresholdUnits !== undefined ? { lowStockThresholdUnits: input.lowStockThresholdUnits } : {}),
-      ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
-      ...(input.isCustomerVisible !== undefined ? { isCustomerVisible: input.isCustomerVisible } : {}),
-      updatedById: actorId,
-    },
-    include: PRODUCT_INCLUDE,
-  });
+      const existing = await tx.product.findUnique({ where: { id } });
+      if (!existing) throw notFound('Product not found.');
 
-  const action =
-    input.unitPriceMinor !== undefined && input.unitPriceMinor !== existing.unitPriceMinor
+      let nextPackagingUnitId: number | undefined;
+      let nextBaseUnitsPerSaleUnit: number | undefined;
+      let packagingChanged = false;
+
+      if (
+        input.eggPackagingUnitId !== undefined &&
+        input.eggPackagingUnitId !== existing.eggPackagingUnitId
+      ) {
+        if (existing.category !== 'EGGS') {
+          throw badRequest('Egg packaging unit can only be set for EGGS products.');
+        }
+
+        const pkg = await tx.eggPackagingUnit.findUnique({
+          where: { id: input.eggPackagingUnitId },
+        });
+        if (!pkg) throw notFound('Egg packaging unit not found.');
+        if (!pkg.isActive) throw badRequest('Selected egg packaging unit is inactive.');
+
+        if (existing.availableUnits !== 0 || existing.reservedUnits !== 0) {
+          throw conflict(
+            'Cannot change egg packaging unit while this product has available or reserved stock.',
+          );
+        }
+
+        const [movementCount, reservationCount, orderItemCount] = await Promise.all([
+          tx.productAllocationMovement.count({ where: { productId: id } }),
+          tx.stockReservation.count({ where: { productId: id } }),
+          tx.orderItem.count({ where: { productId: id } }),
+        ]);
+
+        if (movementCount > 0) {
+          throw conflict(
+            'Cannot change egg packaging unit because this product already has stock movements.',
+          );
+        }
+        if (reservationCount > 0) {
+          throw conflict(
+            'Cannot change egg packaging unit because this product already has stock reservations.',
+          );
+        }
+        if (orderItemCount > 0) {
+          throw conflict(
+            'Cannot change egg packaging unit because this product has existing order items.',
+          );
+        }
+
+        nextPackagingUnitId = pkg.id;
+        nextBaseUnitsPerSaleUnit = pkg.eggsPerUnit;
+        packagingChanged = true;
+      }
+
+      const updated = await tx.product.update({
+        where: { id },
+        data: {
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(input.description !== undefined ? { description: input.description } : {}),
+          ...(input.imageUrl !== undefined ? { imageUrl: input.imageUrl } : {}),
+          ...(input.saleUnitLabel !== undefined ? { saleUnitLabel: input.saleUnitLabel } : {}),
+          ...(nextPackagingUnitId !== undefined ? { eggPackagingUnitId: nextPackagingUnitId } : {}),
+          ...(nextBaseUnitsPerSaleUnit !== undefined
+            ? { baseUnitsPerSaleUnit: nextBaseUnitsPerSaleUnit }
+            : {}),
+          ...(input.unitPriceMinor !== undefined ? { unitPriceMinor: input.unitPriceMinor } : {}),
+          ...(input.lowStockThresholdUnits !== undefined
+            ? { lowStockThresholdUnits: input.lowStockThresholdUnits }
+            : {}),
+          ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+          ...(input.isCustomerVisible !== undefined ? { isCustomerVisible: input.isCustomerVisible } : {}),
+          updatedById: actorId,
+        },
+        include: PRODUCT_INCLUDE,
+      });
+
+      return { existing, updated, packagingChanged };
+    }),
+  );
+
+  const { existing, updated, packagingChanged } = result;
+  const action = packagingChanged
+    ? 'PRODUCT_PACKAGING_CHANGED'
+    : input.unitPriceMinor !== undefined && input.unitPriceMinor !== existing.unitPriceMinor
       ? 'PRODUCT_PRICE_CHANGED'
       : input.isActive !== undefined && input.isActive !== existing.isActive
         ? 'PRODUCT_STATUS_CHANGED'
@@ -299,12 +368,16 @@ export async function updateProduct(
           ? 'PRODUCT_VISIBILITY_CHANGED'
           : 'PRODUCT_UPDATED';
 
+  const detail = packagingChanged
+    ? `sku=${updated.sku}, fromUnitId=${existing.eggPackagingUnitId ?? 'none'}, fromEggsPerUnit=${existing.baseUnitsPerSaleUnit}, toUnitId=${updated.eggPackagingUnitId ?? 'none'}, toEggsPerUnit=${updated.baseUnitsPerSaleUnit}`
+    : `sku=${updated.sku}, priceMinor=${updated.unitPriceMinor}, active=${updated.isActive}, visible=${updated.isCustomerVisible}`;
+
   await safeAudit({
     userId: actorId,
     action,
     entity: 'Product',
     entityId: updated.id,
-    detail: `sku=${updated.sku}, priceMinor=${updated.unitPriceMinor}, active=${updated.isActive}, visible=${updated.isCustomerVisible}`,
+    detail,
     ipAddress: ip,
   });
 

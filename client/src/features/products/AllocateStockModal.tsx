@@ -180,6 +180,11 @@ export function AllocateStockModal({ product, mode, open, onClose }: AllocateSto
       }
     >
       <form id="allocate-stock-form" onSubmit={handleSubmit} className="flex flex-col gap-md" noValidate>
+        {product.category === 'EGGS' ? (
+          <p className="rounded-control border border-border bg-surface-subtle px-md py-sm text-body-sm text-ink">
+            Packaging: <span className="font-semibold tabular-nums">{formatNumber(product.baseUnitsPerSaleUnit)}</span> eggs per {product.saleUnitLabel}
+          </p>
+        ) : null}
         {error ? (
           <div className="rounded-control border border-brick bg-brick/5 px-md py-sm text-body-md text-brick-text" role="alert">
             {error}
