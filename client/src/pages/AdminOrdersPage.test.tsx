@@ -206,4 +206,98 @@ describe('Phase 4C.4 Admin Orders & Payment Verification UI', () => {
     expect(screen.queryByLabelText(/Override payment check/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark ready for collection' })).toBeDisabled();
   });
+
+  it('lets ADMIN/MANAGER void a verified payment with a required reason and hides Void payment from DISPATCHER', async () => {
+    vi.spyOn(ordersService, 'getInternal').mockResolvedValue({
+      ...sampleDetail,
+      status: 'CONFIRMED',
+      paymentStatus: 'PAID',
+      verifiedPaidMinor: 40000,
+      totalMinor: 40000,
+      payments: [
+        {
+          id: 91,
+          orderId: 10,
+          method: 'MPESA_MANUAL',
+          status: 'VERIFIED',
+          amountMinor: 40000,
+          externalRef: 'ABC123DEF4',
+          checkoutRequestId: null,
+          payerPhone: '0712345678',
+          failureReason: null,
+          verifiedAt: '2026-12-30T08:00:00.000Z',
+          createdAt: '2026-12-30T07:55:00.000Z',
+        },
+      ],
+    });
+    const rejectSpy = vi.spyOn(ordersService, 'rejectPayment').mockResolvedValue({
+      ...sampleDetail,
+      paymentStatus: 'UNPAID',
+      verifiedPaidMinor: 0,
+      payments: [],
+    });
+
+    const user = userEvent.setup();
+    const adminView = renderAdminOrders('/orders/10', 'ADMIN');
+
+    await user.click(await screen.findByRole('button', { name: 'Void payment' }));
+    expect(await screen.findByRole('heading', { name: 'Void verified payment' })).toBeInTheDocument();
+
+    // Required reason check
+    await user.click(screen.getByRole('button', { name: 'Confirm void' }));
+    expect(screen.getByText('Enter a reason for voiding (at least 3 characters).')).toBeInTheDocument();
+    expect(rejectSpy).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText('Reason for voiding'), 'Duplicate payment');
+    await user.click(screen.getByRole('button', { name: 'Confirm void' }));
+
+    await waitFor(() =>
+      expect(rejectSpy).toHaveBeenCalledWith(10, 91, { reason: 'Duplicate payment' }),
+    );
+    adminView.unmount();
+
+    // DISPATCHER cannot see Void payment
+    renderAdminOrders('/orders/10', 'DISPATCHER');
+    expect(await screen.findByText('ABC123DEF4')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Void payment' })).not.toBeInTheDocument();
+  });
+
+  it('shows overpayment warnings when recording or verifying a payment exceeding the order total', async () => {
+    vi.spyOn(ordersService, 'getInternal').mockResolvedValue({
+      ...sampleDetail,
+      status: 'CONFIRMED',
+      paymentStatus: 'PAID',
+      verifiedPaidMinor: 40000,
+      totalMinor: 40000,
+      payments: [
+        {
+          id: 92,
+          orderId: 10,
+          method: 'MPESA_MANUAL',
+          status: 'PENDING',
+          amountMinor: 40000,
+          externalRef: 'DUP123XYZ9',
+          checkoutRequestId: null,
+          payerPhone: '0712345678',
+          failureReason: null,
+          verifiedAt: null,
+          createdAt: '2026-12-30T08:05:00.000Z',
+        },
+      ],
+    });
+
+    const user = userEvent.setup();
+    renderAdminOrders('/orders/10', 'MANAGER');
+
+    // In-person form warning
+    const inPersonAmount = await screen.findByLabelText('In-person amount (KSh)');
+    await user.clear(inPersonAmount);
+    await user.type(inPersonAmount, '400');
+    expect(await screen.findByText(/Overpayment warning: this brings verified paid to KSh 800/i)).toBeInTheDocument();
+
+    // Mark as paid modal warning
+    await user.click(screen.getByRole('button', { name: 'Mark as paid' }));
+    const alerts = await screen.findAllByText(/Overpayment warning: this brings verified paid to KSh 800/i);
+    expect(alerts.length).toBeGreaterThanOrEqual(2);
+  });
 });

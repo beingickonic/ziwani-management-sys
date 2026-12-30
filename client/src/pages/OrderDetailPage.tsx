@@ -344,6 +344,19 @@ export function OrderDetailPage() {
                           ) : null}
                         </div>
 
+                        {isAdminOrManager && p.status === 'VERIFIED' && !isExpiredOrCancelled ? (
+                          <Button
+                            variant="secondary"
+                            onClick={() => {
+                              setRejectTarget(p);
+                              setRejectReason('');
+                              setRejectError(null);
+                            }}
+                          >
+                            Void payment
+                          </Button>
+                        ) : null}
+
                         {isAdminOrManager && p.status === 'PENDING' && !isExpiredOrCancelled ? (
                           <div className="flex flex-wrap gap-sm">
                             <Button
@@ -409,6 +422,22 @@ export function OrderDetailPage() {
                   placeholder="Receipt or M-Pesa code"
                   onChange={(e) => setInPersonRef(e.target.value)}
                 />
+                {(() => {
+                  const parsed = Number(inPersonAmountKsh);
+                  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+                  const projected = order.verifiedPaidMinor + Math.round(parsed * 100);
+                  if (projected <= order.totalMinor) return null;
+                  return (
+                    <p
+                      role="alert"
+                      className="inline-flex items-center gap-xs rounded-control border border-amber bg-amber-tint px-sm py-xs text-label-sm font-medium text-ink"
+                    >
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-grain-amber" aria-hidden="true" />
+                      Overpayment warning: this brings verified paid to {formatKsh(projected)}, which is{' '}
+                      {formatKsh(projected - order.totalMinor)} above the order total of {formatKsh(order.totalMinor)}.
+                    </p>
+                  );
+                })()}
                 {inPersonError ? (
                   <p role="alert" className="text-body-sm text-brick-text">
                     {inPersonError}
@@ -656,15 +685,35 @@ export function OrderDetailPage() {
             error={verifyError ?? undefined}
             onChange={(e) => setAmountReceivedKsh(e.target.value)}
           />
+          {(() => {
+            const parsed = Number(amountReceivedKsh);
+            if (!Number.isFinite(parsed) || parsed <= 0) return null;
+            const projected = order.verifiedPaidMinor + Math.round(parsed * 100);
+            if (projected <= order.totalMinor) return null;
+            return (
+              <p
+                role="alert"
+                className="inline-flex items-center gap-xs rounded-control border border-amber bg-amber-tint px-sm py-xs text-label-sm font-medium text-ink"
+              >
+                <AlertTriangle className="h-4 w-4 shrink-0 text-grain-amber" aria-hidden="true" />
+                Overpayment warning: this brings verified paid to {formatKsh(projected)}, which is{' '}
+                {formatKsh(projected - order.totalMinor)} above the order total of {formatKsh(order.totalMinor)}.
+              </p>
+            );
+          })()}
         </div>
       </Modal>
 
-      {/* Reject Payment Modal */}
+      {/* Reject / Void Payment Modal */}
       <Modal
         open={Boolean(rejectTarget)}
         onClose={() => setRejectTarget(null)}
-        title="Reject payment"
-        description={`Reject reported payment ${rejectTarget?.externalRef ?? ''}.`}
+        title={rejectTarget?.status === 'VERIFIED' ? 'Void verified payment' : 'Reject payment'}
+        description={
+          rejectTarget?.status === 'VERIFIED'
+            ? `Void verified payment ${rejectTarget?.externalRef ?? ''}. The linked finance entry will be voided and the order payment status recalculated.`
+            : `Reject reported payment ${rejectTarget?.externalRef ?? ''}.`
+        }
         footer={
           <>
             <Button variant="secondary" onClick={() => setRejectTarget(null)}>
@@ -674,7 +723,11 @@ export function OrderDetailPage() {
               disabled={rejectMutation.isPending}
               onClick={() => {
                 if (rejectReason.trim().length < 3) {
-                  setRejectError('Enter a rejection reason (at least 3 characters).');
+                  setRejectError(
+                    rejectTarget?.status === 'VERIFIED'
+                      ? 'Enter a reason for voiding (at least 3 characters).'
+                      : 'Enter a rejection reason (at least 3 characters).',
+                  );
                   return;
                 }
                 setRejectError(null);
@@ -684,16 +737,26 @@ export function OrderDetailPage() {
                 });
               }}
             >
-              {rejectMutation.isPending ? 'Rejecting...' : 'Confirm reject'}
+              {rejectMutation.isPending
+                ? rejectTarget?.status === 'VERIFIED'
+                  ? 'Voiding...'
+                  : 'Rejecting...'
+                : rejectTarget?.status === 'VERIFIED'
+                  ? 'Confirm void'
+                  : 'Confirm reject'}
             </Button>
           </>
         }
       >
         <TextField
-          label="Rejection reason"
+          label={rejectTarget?.status === 'VERIFIED' ? 'Reason for voiding' : 'Rejection reason'}
           value={rejectReason}
           error={rejectError ?? undefined}
-          placeholder="e.g. M-Pesa code not received"
+          placeholder={
+            rejectTarget?.status === 'VERIFIED'
+              ? 'e.g. Duplicate payment recorded in error'
+              : 'e.g. M-Pesa code not received'
+          }
           onChange={(e) => setRejectReason(e.target.value)}
         />
       </Modal>
